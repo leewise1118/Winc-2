@@ -15,7 +15,7 @@ fn main() {
     }
     if env::args().nth(1).as_deref() == Some("mock") {
         assert_eq!(env::var("MODE").unwrap(), "test");
-        let _descendant = Command::new(env::current_exe().unwrap())
+        let mut descendant = Command::new(env::current_exe().unwrap())
             .env("TEST_DESCENDANT", env::var("LISTENER").unwrap())
             .spawn()
             .unwrap();
@@ -49,7 +49,7 @@ fn main() {
             r#"{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"{}"}}}}"#,
             std::process::id()
         );
-        std::thread::park();
+        descendant.wait().unwrap();
         return;
     }
     let home = env::current_dir().unwrap();

@@ -47,6 +47,13 @@ impl Drop for Session {
 
 impl Client {
     /// Start an approved command once and return the negotiated Session identifier.
+    ///
+    /// # Errors
+    /// Returns launch, I/O, timeout and protocol errors during the handshake.
+    ///
+    /// # Panics
+    /// Panics if the OS process wrapper fails to supply a requested pipe
+    /// after reporting a successful spawn.
     pub fn open(&mut self, command: &mut Command, cwd: &Path) -> io::Result<&str> {
         if self.session.is_none() {
             let path = cwd.to_str().filter(|_| cwd.is_absolute()).ok_or_else(|| {
@@ -113,7 +120,10 @@ impl Client {
 
     /// Diagnostics from the latest attempt, separate from protocol output.
     pub fn stderr(&self) -> String {
-        self.stderr.lock().unwrap().clone()
+        self.stderr
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 
