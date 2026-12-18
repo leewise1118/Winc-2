@@ -65,7 +65,7 @@ const STALE_ALPHA: f32 = 0.45;
 ///
 /// `App::declare_base` 事先向渲染器声明，使其随窗口背景色一趟绘制（见 [`Frame::base`]）。
 /// 侧栏收起时其矩形位于窗口之外。
-pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
+pub(crate) fn base(app: &App) -> [(Rect, Color); 4] {
     let (l, p) = (&app.layout, &*app.palette);
     let content = app.panes.card.unwrap_or_else(|| {
         let editor = l.editor;
@@ -74,6 +74,7 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
     });
     [
         (l.sidebar, p.sidebar_bg),
+        (l.right_sidebar, p.sidebar_bg),
         (l.top_bar, p.editor_bg),
         // 拆分后编辑区只是前台窗格的那一块：底色铺满整个卡片。
         (content, p.editor_bg),
@@ -199,7 +200,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
     app.begin_scrollbars();
 
-    if layout.sidebar.right() > 0.0 {
+    if layout.sidebar.w > 0.0 || layout.right_sidebar.w > 0.0 {
         draw_sidebar(app, frame);
     }
     // 本帧没有绘制工具栏（侧栏收起或处于搜索视图）时，收起动画直接结束，不需要额外一帧。
@@ -225,6 +226,9 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
         round_editor_corners(app, frame);
         if layout.sidebar.right() > 0.0 {
             round_island(app, frame, layout.sidebar);
+        }
+        if layout.right_sidebar.w > 0.0 {
+            round_island(app, frame, layout.right_sidebar);
         }
     }
     git::panel::draw_git_panel(app, frame);
@@ -378,8 +382,13 @@ fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
 fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: bool) {
     let l = &app.layout;
 
-    if sidebar && l.sidebar.right() > 0.0 {
-        round_island(app, frame, l.sidebar);
+    if sidebar {
+        if l.sidebar.right() > 0.0 {
+            round_island(app, frame, l.sidebar);
+        }
+        if l.right_sidebar.w > 0.0 {
+            round_island(app, frame, l.right_sidebar);
+        }
     }
     if editor {
         round_editor_corners(app, frame);
@@ -687,8 +696,7 @@ fn draw_search_field(
 }
 
 /// 侧栏中空列表说明的居中范围（逻辑像素）：顶栏以下的整个侧栏。
-fn sidebar_span(app: &App) -> Rect {
-    let s = app.layout.sidebar;
+fn sidebar_span(s: Rect) -> Rect {
     Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0))
 }
 

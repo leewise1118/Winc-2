@@ -208,6 +208,13 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             app.layout.sidebar_button,
             crate::layout::with_key(t!("cmd-toggle-sidebar"), Some(Action::ToggleSidebar)),
         ),
+        Hover::RightSidebarButton => (
+            app.layout.right_sidebar_button,
+            crate::layout::with_key(
+                t!("cmd-toggle-right-sidebar"),
+                Some(Action::ToggleRightSidebar),
+            ),
+        ),
         Hover::GifToggle => (
             app.hits.gif_toggle,
             if app.gif_playing()? {

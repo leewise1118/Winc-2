@@ -1120,6 +1120,10 @@ impl App {
     ///
     /// 「提交」一段出现、消失途中按比例变窄，消失途中也还在。
     pub(crate) fn sidebar_tabs(&self) -> Vec<(Rect, crate::layout::SidebarView)> {
+        self.sidebar_tabs_on(false).into_iter().chain(self.sidebar_tabs_on(true)).collect()
+    }
+
+    pub(crate) fn sidebar_tabs_on(&self, right: bool) -> Vec<(Rect, crate::layout::SidebarView)> {
         use crate::layout::SidebarView;
         let mut views = self.sidebar_views();
         if !views.contains(&SidebarView::Commit) && self.view_tab_share(SidebarView::Commit) > 0.0 {
@@ -1127,9 +1131,24 @@ impl App {
         }
         let views: Vec<_> = views
             .into_iter()
+            .filter(|&view| self.sidebar_view_on_right(view) == right)
             .map(|v| (v, self.view_tab_share(v)))
             .collect();
-        crate::layout::view_tabs(self.layout.sidebar_button, self.layout.sidebar, &views)
+        let mut sidebar = if right { self.layout.right_sidebar } else { self.layout.sidebar };
+        if sidebar.w <= 0.0 { return Vec::new(); }
+        if right {
+            let limit = if self.layout.right_sidebar_button.w > 0.0 {
+                Some(self.layout.right_sidebar_button.x)
+            } else if self.layout.controls.w > 0.0 {
+                Some(self.layout.controls.x)
+            } else {
+                None
+            };
+            if let Some(limit) = limit {
+                sidebar.w = sidebar.w.min((limit - sidebar.x).max(0.0));
+            }
+        }
+        crate::layout::view_tabs(self.layout.sidebar_button, sidebar, &views)
     }
 
     /// 视图 `view` 那一段的显示比例：「提交」一段出现、消失途中小于 1。
@@ -1168,8 +1187,7 @@ impl App {
 
     /// 提交视图是否正在显示。
     pub(crate) fn commit_shown(&self) -> bool {
-        self.panels.sidebar.view == crate::layout::SidebarView::Commit
-            && self.layout.sidebar.right() > 0.0
+        self.sidebar_view_shown(crate::layout::SidebarView::Commit)
     }
 
     /// 是否显示提交卡片：有改动、有进行中的合并或变基、开着「修改上一次提交」或正在提交时显示。
@@ -1373,7 +1391,9 @@ impl App {
 
     /// 鼠标没在拖东西、侧栏也没在开合：可以在悬停的行上展开写不下的名字。
     pub(crate) fn idle_pointer(&self) -> bool {
-        self.panels.sidebar.motion.is_none() && matches!(self.pointer.drag, crate::app::Drag::None)
+        self.panels.sidebar.motion.is_none()
+            && self.panels.sidebar.right_motion.is_none()
+            && matches!(self.pointer.drag, crate::app::Drag::None)
     }
 
     /// 仓库状态刷新了，`old` 是刷新前的状态，`rows` 是刷新前的各行（提交视图不在屏幕上时为
@@ -1437,16 +1457,17 @@ impl App {
     pub(in crate::app) fn show_commit(&mut self) {
         // 不是仓库：仍然打开提交视图，那里写明原因并给出初始化和克隆的入口；没有可以写的提交
         // 信息，焦点不动。
+        let right = self.sidebar_view_on_right(crate::layout::SidebarView::Commit);
         if self.git.root.is_none() {
-            if !self.panels.sidebar.visible {
-                self.set_sidebar(true);
+            if !self.sidebar_open_side(right) {
+                self.set_sidebar_side(right, true);
             }
             self.set_sidebar_view(crate::layout::SidebarView::Commit);
             self.request_redraw();
             return;
         }
-        if !self.panels.sidebar.visible {
-            self.set_sidebar(true);
+        if !self.sidebar_open_side(right) {
+            self.set_sidebar_side(right, true);
         }
         self.set_sidebar_view(crate::layout::SidebarView::Commit);
         self.git_refresh();

@@ -541,6 +541,7 @@ impl App {
             PreviewSelected => self.open_selected(true),
 
             ToggleSidebar => self.toggle_sidebar(),
+            ToggleRightSidebar => self.toggle_right_sidebar(),
             FocusSidebar => self.focus_sidebar(),
             ShowFiles => self.show_files(),
             IncreaseFontSize => self.step_font_size(Some(true)),
@@ -1060,10 +1061,7 @@ impl App {
         self.editor.choose_spelling(&path);
         self.open_path(&path);
         // 预览后焦点留在文件树；文件树没有显示时（从命令面板执行）焦点留在打开的编辑区。
-        if keep_focus
-            && self.panels.sidebar.visible
-            && self.panels.sidebar.view == SidebarView::Files
-        {
+        if keep_focus && self.sidebar_view_shown(SidebarView::Files) {
             self.set_focus(Focus::Tree);
         }
     }

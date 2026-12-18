@@ -389,7 +389,8 @@ impl App {
         self.reset_folder_views();
         self.watch_folder();
         self.set_sidebar(true);
-        if self.panels.sidebar.view == SidebarView::Search
+        if self.sidebar_active_view(self.sidebar_view_on_right(SidebarView::Search))
+            == Some(SidebarView::Search)
             && !self.panels.global.query.text().is_empty()
         {
             self.run_global_search();

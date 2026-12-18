@@ -115,8 +115,7 @@ impl App {
             MenuTarget::Tab(doc.id)
         } else if self.tabs.new_tab.contains(x, y) {
             MenuTarget::NewTabContext
-        } else if self.panels.sidebar.visible
-            && self.panels.sidebar.view == SidebarView::Files
+        } else if self.sidebar_view_shown(SidebarView::Files)
             && (self.layout.tree.contains(x, y) || self.in_tree_overflow(x, y))
             && self.editor.workspace.is_some()
         {
@@ -1273,7 +1272,7 @@ impl App {
     pub(in crate::app) fn open_project_menu(&mut self) {
         self.git_discover();
         self.git_scan_repositories();
-        let hit = self.hits.project;
+        let Some(hit) = self.project_header_hit() else { return };
         self.open_button_menu(MenuButton::Project, MenuTarget::Project, menu_below(hit));
     }
 

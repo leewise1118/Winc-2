@@ -118,14 +118,15 @@ impl TreeMotion {
 }
 
 impl App {
-    /// 返回侧栏露出的比例：0 为隐藏，1 为完全展开，动画中介于两者之间。
-    pub(in crate::app) fn sidebar_shown(&self) -> f32 {
-        let target = if self.panels.sidebar.visible {
-            1.0
+    /// 返回指定侧栏（`right = false` 为左侧，`true` 为右侧）露出的比例。
+    pub(in crate::app) fn sidebar_shown_side(&self, right: bool) -> f32 {
+        let (visible, motion) = if right {
+            (self.panels.sidebar.right_visible, self.panels.sidebar.right_motion)
         } else {
-            0.0
+            (self.panels.sidebar.visible, self.panels.sidebar.motion)
         };
-        let Some(motion) = self.panels.sidebar.motion else {
+        let target = if visible { 1.0 } else { 0.0 };
+        let Some(motion) = motion else {
             return target;
         };
         motion.clock.between(motion.from, target)
@@ -136,12 +137,19 @@ impl App {
         if let Some(width) = self.state.panel_width {
             self.panels.sidebar.width = width.max(crate::theme::MIN_PANEL_WIDTH);
         }
+        if let Some(width) = self.state.right_panel_width {
+            self.panels.sidebar.right_width = width.max(crate::theme::MIN_PANEL_WIDTH);
+        }
     }
 
     /// 把侧栏宽度记进状态文件：以后打开的窗口、下次启动都用这个宽度。
     pub(in crate::app) fn remember_panel_width(&mut self) {
         let width = self.panels.sidebar.width.round();
-        self.update_state(move |state| state.panel_width = Some(width));
+        let right_width = self.panels.sidebar.right_width.round();
+        self.update_state(move |state| {
+            state.panel_width = Some(width);
+            state.right_panel_width = Some(right_width);
+        });
     }
 
     /// 侧栏是否处于显示状态（动画的目标状态）。
@@ -149,19 +157,40 @@ impl App {
         self.panels.sidebar.visible
     }
 
+    /// 指定侧栏是否处于显示状态（动画的目标状态）。
+    pub(crate) fn sidebar_open_side(&self, right: bool) -> bool {
+        if right {
+            self.panels.sidebar.right_visible
+        } else {
+            self.panels.sidebar.visible
+        }
+    }
+
     /// 带动画地显示或隐藏侧栏。
     ///
     /// 动画中途反向时从当前位置继续。
     pub(in crate::app) fn set_sidebar(&mut self, visible: bool) {
-        if visible == self.panels.sidebar.visible {
+        self.set_sidebar_side(false, visible);
+    }
+
+    /// 带动画地显示或隐藏指定一侧的侧栏。
+    pub(in crate::app) fn set_sidebar_side(&mut self, right: bool, visible: bool) {
+        let current = self.sidebar_open_side(right);
+        if visible == current {
             return;
         }
 
-        let from = self.sidebar_shown();
-        self.panels.sidebar.visible = visible;
-        self.panels.sidebar.motion = self
+        let from = self.sidebar_shown_side(right);
+        let motion = self
             .clock(SIDEBAR_ANIMATION)
             .map(|clock| SidebarMotion { from, clock });
+        if right {
+            self.panels.sidebar.right_visible = visible;
+            self.panels.sidebar.right_motion = motion;
+        } else {
+            self.panels.sidebar.visible = visible;
+            self.panels.sidebar.motion = motion;
+        }
         self.relayout();
         self.request_redraw();
     }
@@ -398,18 +427,55 @@ impl App {
     /// 显示或隐藏时保留终端及其输入框的焦点。其他情况下，显示时焦点交给当前侧栏视图，
     /// 隐藏时焦点回到编辑区。
     pub(in crate::app) fn toggle_sidebar(&mut self) {
-        self.set_sidebar(!self.panels.sidebar.visible);
-        self.remember_session();
+        self.toggle_sidebar_side(false);
+    }
+
+    /// 通过命令或顶栏按钮切换右侧栏的显示。
+    pub(in crate::app) fn toggle_right_sidebar(&mut self) {
+        if self.sidebar_active_view(true).is_none() {
+            return;
+        }
+        self.toggle_sidebar_side(true);
+    }
+
+    fn toggle_sidebar_side(&mut self, right: bool) {
+        let next = !self.sidebar_open_side(right);
+        self.set_sidebar_side(right, next);
+        if !right {
+            self.remember_session();
+        }
         if self.focus.in_terminal() {
             return;
         }
-        let focus = match (self.panels.sidebar.visible, self.panels.sidebar.view) {
-            (true, SidebarView::Files) => Focus::Tree,
-            (true, SidebarView::Search) => Focus::GlobalQuery,
-            (true, SidebarView::Commit) => self.commit_view_focus(),
-            (false, _) => Focus::Editor,
+        let active = self.sidebar_active_view(right);
+        let focus = match (next, active) {
+            (true, Some(SidebarView::Files)) => Focus::Tree,
+            (true, Some(SidebarView::Search)) => Focus::GlobalQuery,
+            (true, Some(SidebarView::Commit)) => self.commit_view_focus(),
+            (true, None) => return,
+            (false, _) => {
+                if self.focus_on_sidebar_side(right) {
+                    Focus::Editor
+                } else {
+                    return;
+                }
+            }
         };
         self.set_focus(focus);
+    }
+
+    pub(in crate::app) fn focus_on_sidebar_side(&self, right: bool) -> bool {
+        let view = match self.focus {
+            Focus::Tree | Focus::TreeFilter => SidebarView::Files,
+            Focus::GlobalQuery
+            | Focus::GlobalReplace
+            | Focus::GlobalInclude
+            | Focus::GlobalExclude
+            | Focus::Results => SidebarView::Search,
+            Focus::CommitMessage | Focus::CommitList => SidebarView::Commit,
+            _ => return false,
+        };
+        self.sidebar_view_on_right(view) == right
     }
 
     /// 侧栏中放不下的名称是否用提示框显示，而不是悬停时展开（`ui.expandLongNames`）。
@@ -422,7 +488,9 @@ impl App {
     ///
     /// 动画中和拖动时不展开，返回 `None`。
     pub(crate) fn overflow_candidate(&self) -> Option<usize> {
-        let idle = self.panels.sidebar.motion.is_none() && matches!(self.pointer.drag, Drag::None);
+        let idle = self.panels.sidebar.motion.is_none()
+            && self.panels.sidebar.right_motion.is_none()
+            && matches!(self.pointer.drag, Drag::None);
         // 拖动文件时没有悬停目标，放不下的名称同样要显示，才看得到、放得进那几级目录。
         // 鼠标在分隔条上时只保持已展开的那一行：从编辑区一侧移到分隔条上不展开，分隔条可以拖动。
         let (_, y) = self.pointer.mouse;
@@ -817,8 +885,8 @@ impl App {
         };
         let depth = ws.selected.map(|index| ws.rows()[index].depth);
 
-        // 侧栏显示搜索时文件树不在屏幕上，只展开、选中，切回文件树时再滚动到该处。
-        if self.panels.sidebar.view == SidebarView::Search {
+        // 文件树不在屏幕上时，只展开、选中，切回文件树时再滚动到该处。
+        if !self.sidebar_view_shown(SidebarView::Files) {
             return;
         }
 

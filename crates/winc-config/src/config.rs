@@ -328,6 +328,12 @@ pub struct Config {
     pub tree_show_indent_guides: Option<bool>,
     /// 侧栏中放不下的名称在悬停时是否展开；关闭时改用提示框。未设置时展开。
     pub ui_expand_long_names: Option<bool>,
+    #[doc = "Whether the Files view opens on the right."]
+    pub ui_files_on_right: Option<bool>,
+    #[doc = "Whether the Search view opens on the right."]
+    pub ui_search_on_right: Option<bool>,
+    #[doc = "Whether the Commit view opens on the right."]
+    pub ui_commit_on_right: Option<bool>,
     /// 「在外部终端中打开」使用的终端程序；未设置时使用系统默认的终端程序。
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。

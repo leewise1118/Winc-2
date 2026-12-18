@@ -217,30 +217,57 @@ impl App {
                 self.drag_diff_select_read(x, y, side, unit, origin);
             }
             Drag::Splitter {
+                right,
                 start_x,
                 start_width,
             } => {
-                // 宽度拖到最小宽度的一半以下时收起侧栏，拖回该阈值以上时重新打开。
-                // 收起时宽度恢复为拖动前的值，之后用 `⌘B` 打开时仍为拖动前的宽度。
-                let width = start_width + x - start_x;
+                // 宽度拖到最小宽度的一半以下时收起对应一侧侧栏，拖回该阈值以上时重新打开。
+                // 收起时宽度恢复为拖动前的值，之后再打开时仍为拖动前的宽度。
+                let delta = x - start_x;
+                let width = if right {
+                    start_width - delta
+                } else {
+                    start_width + delta
+                };
                 let min = self.min_panel_width();
+                let visible = self.sidebar_open_side(right);
                 if width < min / 2.0 {
-                    if self.panels.sidebar.visible {
-                        self.panels.sidebar.width = start_width;
-                        self.set_sidebar(false);
-                        if self.focus_in_sidebar() {
+                    if visible {
+                        if right {
+                            self.panels.sidebar.right_width = start_width;
+                        } else {
+                            self.panels.sidebar.width = start_width;
+                        }
+                        self.set_sidebar_side(right, false);
+                        if self.focus_on_sidebar_side(right) {
                             self.set_focus(Focus::Editor);
                         }
                     }
                     return;
                 }
-                let max = (self.layout.window.w - 320.0).max(min);
-                self.panels.sidebar.width = width.clamp(min, max);
-                if self.panels.sidebar.visible {
+                let other = if right {
+                    if self.layout.sidebar.w > 0.0 {
+                        self.layout.sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                    } else {
+                        0.0
+                    }
+                } else if self.layout.right_sidebar.w > 0.0 {
+                    self.layout.right_sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                } else {
+                    0.0
+                };
+                let max = (self.layout.window.w - 320.0 - other).max(min);
+                let clamped = width.clamp(min, max);
+                if right {
+                    self.panels.sidebar.right_width = clamped;
+                } else {
+                    self.panels.sidebar.width = clamped;
+                }
+                if visible {
                     self.relayout();
                     self.request_redraw();
                 } else {
-                    self.set_sidebar(true);
+                    self.set_sidebar_side(right, true);
                 }
             }
             Drag::OutlineDivider { start, size } => self.drag_outline_divider(start, size, y),

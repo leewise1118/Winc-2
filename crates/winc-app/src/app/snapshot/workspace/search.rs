@@ -4,6 +4,151 @@
 use super::*;
 
 #[test]
+fn sidebar_tabs_move_independently() {
+    use winit::keyboard::ModifiersState;
+
+    let dir = search_folder("independent-sidebars");
+    let sample = dir.join("sample.txt");
+    std::fs::write(&sample, "hello\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.git.root = Some(dir.clone());
+    app.relayout();
+    let click_tab = |app: &mut App, view, shift| {
+        paint(app);
+        let (tab, _) = app.sidebar_tabs().into_iter().find(|(_, tab)| *tab == view).unwrap();
+        app.pointer.modifiers = if shift { ModifiersState::SHIFT } else { ModifiersState::empty() };
+        app.on_mouse_move(tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
+        assert_eq!(app.pointer.hover, Hover::ViewTab(view));
+        app.on_mouse_down(MouseButton::Left);
+        app.on_mouse_up(MouseButton::Left);
+        app.pointer.modifiers = ModifiersState::empty();
+    };
+
+    // Move Commit to right: Files stays on left, both are shown and painted.
+    click_tab(&mut app, SidebarView::Commit, true);
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+    assert!(app.commit_shown());
+    assert!(app.layout.tree.right() <= app.layout.editor.x);
+    assert!(app.layout.right_sidebar.x >= app.layout.editor.right());
+    assert_eq!(
+        app.sidebar_tabs_on(true).iter().map(|(_, view)| *view).collect::<Vec<_>>(),
+        [SidebarView::Commit]
+    );
+    assert!(crate::view::base(&app).iter().any(|(rect, color)| {
+        *rect == app.layout.right_sidebar && *color == app.palette.sidebar_bg
+    }));
+
+    // Clicking a file in the left Explorer works while Commit stays visible on the right.
+    paint(&mut app);
+    let tree = app.layout.tree;
+    app.on_mouse_move(tree.x + 24.0, tree.y + 12.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    assert!(app.commit_shown());
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+
+    // Normal click on Search switches only the left side; Commit stays on right.
+    click_tab(&mut app, SidebarView::Search, false);
+    assert!(app.panel_shown());
+    assert!(app.commit_shown());
+    assert!(!app.sidebar_view_shown(SidebarView::Files));
+
+    // Shift-click Search moves only Search to right; left falls back to Files.
+    click_tab(&mut app, SidebarView::Search, true);
+    assert!(app.panel_shown());
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+    assert!(app.sidebar_view_on_right(SidebarView::Commit));
+    assert!(!app.commit_shown());
+    assert!(app.panel_rect().x >= app.layout.editor.right());
+
+    // Shift-click Search back to left; right falls back to Commit.
+    click_tab(&mut app, SidebarView::Search, true);
+    assert!(app.panel_shown());
+    assert!(app.commit_shown());
+    assert!(!app.sidebar_view_on_right(SidebarView::Files));
+
+    // Move Files and Search to right too: left sidebar collapses, right shows all tabs.
+    click_tab(&mut app, SidebarView::Files, true);
+    click_tab(&mut app, SidebarView::Search, true);
+    assert_eq!(app.layout.sidebar.w, 0.0);
+    assert!(app.layout.right_sidebar.w > 0.0);
+    assert_eq!(app.sidebar_tabs_on(true).len(), 3);
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn left_and_right_sidebars_resize_and_toggle_independently() {
+    use winit::keyboard::ModifiersState;
+
+    let dir = search_folder("independent-resize-toggle");
+    let mut app = app_with(&dir, false);
+    app.git.root = Some(dir.clone());
+    app.relayout();
+
+    // Move Commit to right so both sidebars are active.
+    paint(&mut app);
+    let (commit_tab, _) = app
+        .sidebar_tabs()
+        .into_iter()
+        .find(|(_, tab)| *tab == SidebarView::Commit)
+        .unwrap();
+    app.pointer.modifiers = ModifiersState::SHIFT;
+    app.on_mouse_move(commit_tab.x + commit_tab.w / 2.0, commit_tab.y + commit_tab.h / 2.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    app.pointer.modifiers = ModifiersState::empty();
+    paint(&mut app);
+
+    let left_w0 = app.layout.sidebar.w;
+    let right_w0 = app.layout.right_sidebar.w;
+    assert!(left_w0 > 0.0 && right_w0 > 0.0);
+    assert!(app.layout.right_sidebar_button.w > 0.0);
+
+    // Drag right splitter left by 40px: only right sidebar widens, left stays unchanged.
+    let rs = app.layout.right_sidebar_splitter;
+    app.on_mouse_move(rs.x + rs.w / 2.0, rs.y + 120.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(rs.x + rs.w / 2.0 - 40.0, rs.y + 120.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert!((app.layout.right_sidebar.w - (right_w0 + 40.0)).abs() <= 1.0);
+    assert!((app.layout.sidebar.w - left_w0).abs() <= 1.0);
+
+    // Drag left splitter right by 30px: only left sidebar widens, right stays unchanged.
+    let right_w1 = app.layout.right_sidebar.w;
+    let ls = app.layout.splitter;
+    app.on_mouse_move(ls.x + ls.w / 2.0, ls.y + 120.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(ls.x + ls.w / 2.0 + 30.0, ls.y + 120.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert!((app.layout.sidebar.w - (left_w0 + 30.0)).abs() <= 1.0);
+    assert!((app.layout.right_sidebar.w - right_w1).abs() <= 1.0);
+
+    // Clicking the right sidebar toggle button hides only the right sidebar.
+    let rb = app.layout.right_sidebar_button;
+    app.on_mouse_move(rb.x + rb.w / 2.0, rb.y + rb.h / 2.0);
+    assert_eq!(app.pointer.hover, Hover::RightSidebarButton);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.layout.right_sidebar.w, 0.0);
+    assert!(app.layout.sidebar.w > 0.0);
+    assert!(app.layout.right_sidebar_button.w > 0.0);
+
+    // Toggling right sidebar via Action reopens only the right sidebar.
+    app.run_action(crate::keymap::Action::ToggleRightSidebar);
+    assert!(app.layout.right_sidebar.w > 0.0);
+    assert!(app.layout.sidebar.w > 0.0);
+
+    // Toggling left sidebar hides only the left sidebar; right stays open.
+    app.run_action(crate::keymap::Action::ToggleSidebar);
+    assert_eq!(app.layout.sidebar.w, 0.0);
+    assert!(app.layout.right_sidebar.w > 0.0);
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn global_regex_replace_all_uses_the_same_groups_as_the_preview() {
     let dir = search_folder("global-regex-replace");
     let open = dir.join("open.txt");

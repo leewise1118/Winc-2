@@ -117,6 +117,10 @@ Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会
 
 macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `winc --new-instance`。
 
+按住 Shift 点击侧栏顶部的资源管理器、搜索或提交图标，可切换该视图的停靠侧。
+三个视图分别保存停靠侧。左右可以同时显示不同视图、独立拖拽宽度；普通点击只切换该侧正在显示的视图。
+右侧栏有视图时会在顶栏右端显示独立的隐藏/展开按钮，默认快捷键为 `Ctrl+Alt+Shift+B`（macOS 为 `⇧⌥⌘B`），左侧栏仍为 `Ctrl+B`（macOS 为 `⌘B`）。
+
 ## 从源代码构建
 
 需要 Rust 1.99.1，`rust-toolchain.toml` 会自动选用工具链。

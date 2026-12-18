@@ -30,32 +30,30 @@ use crate::theme::SCROLLBAR_HIT;
 /// - 下面是当前视图：文件树（底部是可以展开的大纲，见 [`outline::draw_outline`]）、全局搜索
 ///   面板或提交视图。
 pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
-    panel::draw_view_tabs(app, frame);
-
-    if app.panels.sidebar.view == SidebarView::Search {
-        let right = if app.editor.workspace.is_some() {
-            app.panel_parts().tools[0].0.x - 4.0
-        } else {
-            app.layout.sidebar_header.right() - 8.0
-        };
-        let bar = ContextBar::new(app, frame);
-        draw_context_bar(app, frame, &bar, right);
-        if let Some(caret) = panel::draw_panel(app, frame) {
-            app.ime.cursor = Some(caret);
+    for right_side in [false, true] {
+        let Some(view) = app.sidebar_active_view(right_side) else { continue };
+        if !app.sidebar_view_shown(view) { continue; }
+        panel::draw_view_tabs(app, frame, right_side);
+        match view {
+            SidebarView::Search => {
+                let right = if app.editor.workspace.is_some() {
+                    app.panel_parts().tools[0].0.x - 4.0
+                } else {
+                    app.sidebar_view_rect(view).right() - 8.0
+                };
+                let bar = ContextBar::new(app, frame, view);
+                draw_context_bar(app, frame, &bar, right);
+                if let Some(caret) = panel::draw_panel(app, frame) {
+                    app.ime.cursor = Some(caret);
+                }
+            }
+            SidebarView::Commit => draw_commit_view(app, frame),
+            SidebarView::Files => {
+                draw_project_header(app, frame);
+                draw_tree(app, frame);
+                if !app.outline_docked() { outline::draw_outline(app, frame); }
+            }
         }
-
-        return;
-    }
-
-    if app.panels.sidebar.view == SidebarView::Commit {
-        draw_commit_view(app, frame);
-        return;
-    }
-
-    draw_project_header(app, frame);
-    draw_tree(app, frame);
-    if !app.outline_docked() {
-        outline::draw_outline(app, frame);
     }
 }
 
@@ -63,7 +61,7 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
 fn draw_commit_view(app: &mut App, frame: &mut Frame<'_>) {
     // 项目栏的右端在工具按钮之前；上下文栏自己会在右边留出 4 的间距。
     let right = app.commit_parts().tools[0].0.x - 4.0;
-    let bar = ContextBar::new(app, frame);
+    let bar = ContextBar::new(app, frame, SidebarView::Commit);
     draw_context_bar(app, frame, &bar, right);
     if let Some(caret) = git::commit::draw_commit(app, frame) {
         app.ime.cursor = Some(caret);
@@ -73,7 +71,7 @@ fn draw_commit_view(app: &mut App, frame: &mut Frame<'_>) {
 /// 绘制文件视图的第二行：左边是上下文栏（项目、当前分支），右端是文件树工具栏。
 fn draw_project_header(app: &mut App, frame: &mut Frame<'_>) {
     let header = app.layout.sidebar_header;
-    let bar = ContextBar::new(app, frame);
+    let bar = ContextBar::new(app, frame, SidebarView::Files);
 
     // 侧栏变窄时先收工具栏、后截名字：为完整的项目名留出宽度（分支不占宽度：放不下时不再绘制，
     // 状态栏里始终显示），工具栏放不下时从右向左把按钮收进「⋯」菜单；只剩「⋯」时才截短名字，
@@ -118,6 +116,7 @@ const UNSAVED_GAP: f32 = 6.0;
 /// 项目按钮三个视图（文件、搜索、提交）都一样，切换视图时不动：首字母徽章、项目名和下拉箭头，
 /// 点击弹项目菜单（最近的目录、打开目录、关闭目录）。
 pub(in crate::view) struct ContextBar {
+    view: SidebarView,
     /// 项目名；没有打开目录时是「未打开目录」。
     project: String,
     /// 打开了目录（可以绘制徽章，名称用正文色）。
@@ -132,7 +131,7 @@ pub(in crate::view) struct ContextBar {
 
 impl ContextBar {
     /// 读出当前的项目名，并量出完整显示时的文字宽度。
-    pub(in crate::view) fn new(app: &App, frame: &mut Frame<'_>) -> Self {
+    pub(in crate::view) fn new(app: &App, frame: &mut Frame<'_>, view: SidebarView) -> Self {
         let opened = app.editor.workspace.is_some();
         let project = app
             .project_name()
@@ -146,7 +145,8 @@ impl ContextBar {
         ContextBar {
             project,
             opened,
-            left: app.layout.sidebar_header.x + 8.0,
+            left: app.sidebar_view_rect(view).x + 8.0,
+            view,
             project_w,
             unsaved,
         }
@@ -175,8 +175,9 @@ impl ContextBar {
 /// （`project_hit`）。
 pub(super) fn draw_context_bar(app: &mut App, frame: &mut Frame<'_>, bar: &ContextBar, right: f32) {
     let p = &*app.palette;
-    let header = app.layout.sidebar_header;
-    let clip = header.intersect(app.layout.sidebar);
+    let sidebar = app.sidebar_view_rect(bar.view);
+    let header = Rect::new(sidebar.x, TOP_BAR_END, sidebar.w, app.layout.sidebar_header.h);
+    let clip = header.intersect(sidebar);
     let room = (right - 4.0 - bar.left).max(0.0);
     // 留 0.5 的余量：刚好放得下时，浮点运算的误差不应该让名字被截短。
     let fits = bar.project_full() <= room + 0.5;
@@ -222,7 +223,7 @@ pub(super) fn draw_context_bar(app: &mut App, frame: &mut Frame<'_>, bar: &Conte
     }
     let arrow = (x + 9.0, icon_center_y(app, header, app.fonts.ui));
     icons::chevron(frame, arrow, 6.5, Direction::Down, p.text_muted, clip);
-    app.hits.project = hit.intersect(clip);
+    app.hits.sidebar_projects[usize::from(app.sidebar_view_on_right(bar.view))] = hit.intersect(clip);
 }
 
 /// 绘制项目名前面的徽章：圆角方块内是 [`crate::theme::ProjectBadge::initials`]；窗口中有附加的
@@ -281,7 +282,7 @@ fn draw_badge(app: &App, frame: &mut Frame<'_>, rect: Rect, project: &str, heade
 fn draw_tree_tools(app: &App, frame: &mut Frame<'_>) {
     let p = &*app.palette;
     let header = app.layout.sidebar_header;
-    let left = app.hits.project.right() + BUTTON_GAP;
+    let left = app.hits.sidebar_projects[usize::from(app.sidebar_view_on_right(SidebarView::Files))].right() + BUTTON_GAP;
     let clip = Rect::new(left, header.y, (header.right() - left).max(0.0), header.h);
     let (shown, more_shown) = app.motion.tool_fold.eased();
     let (tools, more) = folding_tools(header, &shown, more_shown);
@@ -381,7 +382,7 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
         .as_ref()
         .is_some_and(|e| e.rename.is_none());
     if rows.is_empty() && !creating {
-        let span = (tree, sidebar_span(app));
+        let span = (tree, sidebar_span(app.sidebar_view_rect(SidebarView::Files)));
         let (title, hint) = match filtered {
             true => (
                 t!("workspace-tree-no-match"),
@@ -1036,7 +1037,7 @@ pub(in crate::view) fn draw_tree_overflow(app: &App, frame: &mut Frame<'_>) {
 /// 绘制鼠标移开后正在收回的名字：不响应点击，收回到侧栏边缘时消失。
 pub(in crate::view) fn draw_tree_overflow_closing(app: &App, frame: &mut Frame<'_>) {
     // 文件树不在显示时不画：动画途中隐藏了侧栏或切换到其他视图。
-    if !app.sidebar_open() || app.panels.sidebar.view != SidebarView::Files {
+    if !app.sidebar_view_shown(SidebarView::Files) {
         return;
     }
     let Some(ws) = &app.editor.workspace else {
@@ -1444,7 +1445,7 @@ pub(in crate::view) fn fold_chain(
     lay_out(&keep)
 }
 
-/// 绘制侧栏开关按钮；侧栏展开时图标显示为展开状态。
+/// 绘制侧栏开关按钮；侧栏展开时图标显示为展开状态。右侧栏有视图时同时在顶栏右端绘制右侧栏开关。
 pub(in crate::view) fn draw_sidebar_button(app: &App, frame: &mut Frame<'_>) {
     let p = &*app.palette;
     let button = app.layout.sidebar_button;
@@ -1453,4 +1454,20 @@ pub(in crate::view) fn draw_sidebar_button(app: &App, frame: &mut Frame<'_>) {
     let hovered = app.pointer.hover == Hover::SidebarButton;
     draw_button(frame, p, button, app.layout.window, hovered, false);
     icons::sidebar(frame, center(button), open, p.text_muted, button);
+
+    let right_button = app.layout.right_sidebar_button;
+    if right_button.w > 0.0 {
+        let right_open = app.sidebar_open_side(true);
+        let right_hovered = app.pointer.hover == Hover::RightSidebarButton;
+        draw_button(
+            frame,
+            p,
+            right_button,
+            app.layout.window,
+            right_hovered,
+            false,
+        );
+        let ink = if right_open { p.text } else { p.text_muted };
+        icons::panel(frame, center(right_button), true, ink, right_button);
+    }
 }

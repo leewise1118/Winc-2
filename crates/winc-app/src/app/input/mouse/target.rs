@@ -99,11 +99,13 @@ impl App {
         let l = &self.layout;
         let mut client = vec![
             l.sidebar_button,
+            l.right_sidebar_button,
             l.terminal_divider,
             l.other_terminal_divider,
             l.split_divider,
             l.search,
-            self.hits.project,
+            self.hits.sidebar_projects[0],
+            self.hits.sidebar_projects[1],
             self.outline_divider(),
         ];
         // 不由应用绘制标题栏时没有窗口按钮，`window_control_areas` 返回的矩形不对应任何控件。
@@ -133,6 +135,9 @@ impl App {
         );
         if self.panels.sidebar.visible {
             client.push(l.splitter);
+        }
+        if self.panels.sidebar.right_visible {
+            client.push(l.right_sidebar_splitter);
         }
         client.retain(|r| r.w > 0.0 && r.h > 0.0 && r.y < TOP_BAR_END && r.bottom() > 0.0);
         client
@@ -301,6 +306,7 @@ impl App {
             Target::TreeTool(tool) => Hover::TreeTool(tool),
             Target::ProjectName => Hover::ProjectName,
             Target::SidebarButton => Hover::SidebarButton,
+            Target::RightSidebarButton => Hover::RightSidebarButton,
             Target::NewTab => Hover::NewTab,
             Target::TabList => Hover::TabList,
             Target::Preview(mode) => Hover::Preview(mode),
@@ -597,11 +603,14 @@ impl App {
         if let Some(tool) = hit(&self.hits.tree_tools, x, y) {
             return Target::TreeTool(tool);
         }
-        if self.hits.project.contains(x, y) {
+        if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
             return Target::ProjectName;
         }
         if l.sidebar_button.contains(x, y) {
             return Target::SidebarButton;
+        }
+        if l.right_sidebar_button.contains(x, y) {
+            return Target::RightSidebarButton;
         }
         if let Some((bar, index)) = self.plugin_button_at(x, y) {
             return Target::PluginButton(bar, index);
@@ -945,7 +954,7 @@ impl App {
         }
 
         let tree = self.layout.tree;
-        if self.panels.sidebar.visible && tree.contains(x, y) {
+        if self.sidebar_view_shown(SidebarView::Files) && tree.contains(x, y) {
             let rows = self.editor.workspace.as_ref().map_or(0, |w| w.rows().len());
             let content = (rows as f32 + 1.0) * TREE_ROW;
 
@@ -1083,7 +1092,7 @@ impl App {
     ///
     /// 只有已展开的行优先。沿边缘上下移动到其他行时，该行尚未展开，滚动条正常响应。
     pub(in crate::app) fn over_tree_overflow_row(&self, y: f32) -> bool {
-        self.panels.sidebar.view == SidebarView::Files
+        self.sidebar_view_shown(SidebarView::Files)
             && self
                 .panels
                 .tree
@@ -1094,7 +1103,7 @@ impl App {
     /// 窗口坐标 (`x`, `y`)（逻辑像素）是否位于文件树中显示不全的文件名
     /// 向右展开、覆盖到编辑区上方的区域内。
     pub(in crate::app) fn in_tree_overflow(&self, x: f32, y: f32) -> bool {
-        self.panels.sidebar.view == SidebarView::Files
+        self.sidebar_view_shown(SidebarView::Files)
             && self
                 .panels
                 .tree
@@ -1194,6 +1203,7 @@ pub(super) enum Target {
     TreeTool(crate::layout::TreeTool),
     ProjectName,
     SidebarButton,
+    RightSidebarButton,
     NewTab,
     /// 标签栏无法容纳全部标签时显示在最右端的「⌄」。
     TabList,

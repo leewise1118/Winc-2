@@ -124,12 +124,30 @@ impl App {
         let left = (shown && !buttons.left.is_empty())
             .then(|| group(&buttons.left, window.x + ISLAND_MARGIN + 6.0));
 
+        let has_right_sidebar = !self.is_settings_window() && self.sidebar_active_view(true).is_some();
         let l = &mut self.layout;
         l.controls = right.unwrap_or_default();
         l.controls_left = left.unwrap_or_default();
-        // 标签栏延伸到右端按钮的左边。
-        if l.controls.w > 0.0 {
-            let end = l.controls.x - TAB_GAP;
+        l.right_sidebar_button = if has_right_sidebar {
+            let x = if l.controls.w > 0.0 {
+                l.controls.x - TAB_GAP - BUTTON
+            } else {
+                window.right() - ISLAND_MARGIN - 6.0 - BUTTON
+            };
+            Rect::new(x, top, BUTTON, BUTTON)
+        } else {
+            Rect::default()
+        };
+        // 标签栏延伸到右端按钮（右侧栏开关或窗口按钮）的左边。
+        let right_anchor = if l.right_sidebar_button.w > 0.0 {
+            Some(l.right_sidebar_button.x)
+        } else if l.controls.w > 0.0 {
+            Some(l.controls.x)
+        } else {
+            None
+        };
+        if let Some(anchor) = right_anchor {
+            let end = anchor - TAB_GAP;
             if l.tabs.right() > end {
                 l.tabs.w = (end - l.tabs.x).max(0.0);
             }

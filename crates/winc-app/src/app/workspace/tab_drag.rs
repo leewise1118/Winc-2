@@ -185,8 +185,8 @@ impl App {
         };
         let doc = self.editor.document(*id)?;
         let untitled = doc.path.is_none() && doc.title.is_none() && !doc.terminal;
-        let files = self.panels.sidebar.view == SidebarView::Files;
-        let tree = files && self.layout.sidebar.right() > 0.0;
+        let files = self.sidebar_view_shown(SidebarView::Files);
+        let tree = files;
         (untitled && tree && !self.reading_stdin(*id))
             .then(|| self.tree_dir_at(x, y))
             .flatten()

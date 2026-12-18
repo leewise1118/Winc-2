@@ -36,10 +36,10 @@ const COVER_FADE: f32 = 20.0;
 /// 底槽亮一档；图标都是线条风格、同一个颜色，选中靠凸起的底分辨。悬停的那一段铺浅色，提示写
 /// 名字和快捷键。有未提交的改动时「提交」那一段右上角是一个强调色的小圆点。
 /// 侧栏收起、动画途中超出侧栏的部分不绘制。
-pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
+pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>, right: bool) {
     let p = &*app.palette;
-    let clip = app.layout.sidebar;
-    let tabs = app.sidebar_tabs();
+    let clip = if right { app.layout.right_sidebar } else { app.layout.sidebar };
+    let tabs = app.sidebar_tabs_on(right);
     let (Some(first), Some(last)) = (tabs.first(), tabs.last()) else {
         return;
     };
@@ -56,7 +56,7 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
     // 凸起的那一段：切换视图时从上一个视图的位置滑过来（`Sidebar::view_slide`），先绘制，
     // 图标压在上面。
     let at = |view: SidebarView| tabs.iter().find(|t| t.1 == view).map(|t| t.0);
-    if let Some(to) = at(app.panels.sidebar.view) {
+    if let Some(to) = app.sidebar_active_view(right).and_then(at) {
         let slot = match app
             .panels
             .sidebar
@@ -71,7 +71,7 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
     }
 
     for &(rect, view) in &tabs {
-        let on = app.panels.sidebar.view == view;
+        let on = app.sidebar_active_view(right) == Some(view);
         let hovered = app.pointer.hover == Hover::ViewTab(view);
         // 图标外圈（改动小圆点的隔圈）用这一段的底色。
         let base = if on {
@@ -512,14 +512,14 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
     if app.editor.workspace.is_none() && app.panels.global.query.text().is_empty() {
         let hovered = app.pointer.hover == Hover::Panel(PanelButton::OpenFolder);
         app.hits.search_open_folder =
-            no_folder::draw_open_folder(app, frame, (area, sidebar_span(app)), hovered);
+            no_folder::draw_open_folder(app, frame, (area, sidebar_span(app.sidebar_view_rect(SidebarView::Search))), hovered);
         return;
     }
     if app.no_search_results() && app.panels.global.engine.remote_failed() {
         draw_empty_state(
             app,
             frame,
-            (area, sidebar_span(app)),
+            (area, sidebar_span(app.sidebar_view_rect(SidebarView::Search))),
             t!("workspace-search-remote-failed"),
             Some(t!("workspace-search-remote-failed-hint")),
         );
@@ -529,7 +529,7 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
         draw_empty_state(
             app,
             frame,
-            (area, sidebar_span(app)),
+            (area, sidebar_span(app.sidebar_view_rect(SidebarView::Search))),
             t!("workspace-search-no-results"),
             Some(match &app.panels.global {
                 _ if app.editor.workspace.is_none() => {
@@ -1207,7 +1207,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let name = crate::app::git::worktree::worktree_name(main);
             let path = winc_editor::display_path(root, None);
             let tip = t!("workspace-tip-worktree-of", name = name, path = path);
-            Some((app.hits.project, tip))
+            Some((app.project_header_hit()?, tip))
         }
         Hover::RulerChange(hunk) => app.ruler_tip(hunk),
         Hover::Blame(line) => app.blame_tip(line),

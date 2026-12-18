@@ -515,6 +515,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["workbench.action.toggleSidebarVisibility"],
     ),
     (
+        ToggleRightSidebar,
+        &[],
+        &["workbench.action.toggleAuxiliaryBar"],
+    ),
+    (
         FocusSidebar,
         &["ActivateProjectToolWindow"],
         &["workbench.action.focusSideBar"],

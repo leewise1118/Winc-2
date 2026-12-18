@@ -91,8 +91,7 @@ impl App {
     ///
     /// 点击目录或组标题时选中其下的各个文件，返回第一个文件的路径。
     pub(super) fn commit_context_target(&mut self, x: f32, y: f32) -> Option<PathBuf> {
-        if !self.panels.sidebar.visible
-            || self.panels.sidebar.view != SidebarView::Commit
+        if !self.commit_shown()
             || self.git.commit.hits_generation != self.git.generation
         {
             return None;

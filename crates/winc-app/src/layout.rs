@@ -39,6 +39,7 @@ pub struct Layout {
     /// 宽度不随展开比例变化：未完全展开时左侧伸到窗口外，
     /// 隐藏时整个位于窗口外（`right()` 不大于 0）。
     pub sidebar: Rect,
+    pub right_sidebar: Rect,
     /// 侧栏第二行：左边项目和分支，右端当前视图的工具。
     pub sidebar_header: Rect,
     /// 侧栏中的文件树区域，位于项目名所在行之下；文件视图里不含底部的大纲。
@@ -49,8 +50,11 @@ pub struct Layout {
     pub tree_filter: Rect,
     /// 侧栏和编辑区之间可拖动的分隔条。
     pub splitter: Rect,
+    pub right_sidebar_splitter: Rect,
     /// 侧栏开关按钮：固定在红绿灯右侧，侧栏展开、收起时都不动。
     pub sidebar_button: Rect,
+    /// 右侧栏开关按钮：固定在顶栏右端（窗口按钮左侧），右侧栏有视图时显示。
+    pub right_sidebar_button: Rect,
     /// 编辑区卡片顶部的顶栏。
     pub top_bar: Rect,
     /// 顶栏左端的窗口按钮：跟随桌面设置放在左边时才有（见 `crate::gnome`），否则为空矩形；由
@@ -130,12 +134,14 @@ impl Layout {
     pub fn compute(
         width: f32,
         height: f32,
-        panel_width: f32,
-        shown: f32,
+        panel_widths: [f32; 2],
+        shown: [f32; 2],
         search_rows: (f32, f32),
         gutter_width: f32,
         status_height: f32,
         left_end: f32,
+        sidebar_sides: [bool; 2],
+        files_right: bool,
     ) -> Layout {
         let window = Rect::new(0.0, 0.0, width, height);
         let status = Rect::new(0.0, height - status_height, width, status_height);
@@ -144,36 +150,55 @@ impl Layout {
         // 取整：拖动分隔条时宽度来自鼠标位置，可能是小数。`visible_w` 已取整；若 `full_w` 不取整，
         // 两者的小数差会计入侧栏起点，拖动时整个侧栏随鼠标左右抖动。
         let min_w = min_panel_width(left_end);
-        let full_w = panel_width
-            .max(min_w)
-            .min((width - 320.0).max(min_w))
-            .round();
-        let visible_w = (full_w * shown.clamp(0.0, 1.0)).round();
-        let side_x = visible_w - full_w;
-        // 侧栏占据的一列宽 `full_w`：左侧和上方留出 `ISLAND_MARGIN`，右侧留出卡片间距的一半，
-        // 其余是侧栏卡片。
+        let avail = (width - 320.0).max(0.0);
+        let mut full_w = [
+            if sidebar_sides[0] { panel_widths[0].max(min_w).round() } else { 0.0 },
+            if sidebar_sides[1] { panel_widths[1].max(min_w).round() } else { 0.0 },
+        ];
+        if sidebar_sides[0] && sidebar_sides[1] && shown[0] > 0.0 && shown[1] > 0.0 {
+            let total = full_w[0] + full_w[1];
+            if total > avail && total > 0.0 {
+                let scale = avail / total;
+                full_w[0] = (full_w[0] * scale).round();
+                full_w[1] = (avail - full_w[0]).max(0.0).round();
+            }
+        } else {
+            if sidebar_sides[0] {
+                full_w[0] = full_w[0].min(avail.max(min_w)).round();
+            }
+            if sidebar_sides[1] {
+                full_w[1] = full_w[1].min(avail.max(min_w)).round();
+            }
+        }
+        let visible = [0, 1].map(|i| {
+            if sidebar_sides[i] {
+                (full_w[i] * shown[i].clamp(0.0, 1.0)).round()
+            } else {
+                0.0
+            }
+        });
+        let [left, right] = visible;
         let m = ISLAND_MARGIN;
-        let sidebar = Rect::new(
-            side_x + m,
-            m,
-            full_w - m - ISLAND_GAP / 2.0,
-            (body_h - m).max(0.0),
-        );
-        let sidebar_header = Rect::new(sidebar.x, TOP_BAR_END, sidebar.w, SIDEBAR_HEADER);
-        let tree = Rect::new(
-            sidebar.x,
-            sidebar_header.bottom(),
-            sidebar.w,
-            (body_h - sidebar_header.bottom()).max(0.0),
-        );
-        // 侧栏动画进行中（`shown` 小于 1）不显示分隔条，因此不能拖动；显示时宽 6 像素
-        // （`ISLAND_GAP`）。
-        let splitter_w = if shown >= 1.0 { 6.0 } else { 0.0 };
-        let splitter = Rect::new(visible_w - 3.0, 0.0, splitter_w, body_h);
-
-        // 编辑区卡片从侧栏卡片右侧的间距之后开始；侧栏隐藏时与窗口左边缘相隔 `ISLAND_MARGIN`。
-        let main_x = (visible_w + ISLAND_GAP / 2.0).max(m);
-        let main_w = (width - m - main_x).max(0.0);
+        let card = |x: f32, full: f32, visible: f32| {
+            if visible > m {
+                Rect::new(x, m, (full - m - ISLAND_GAP / 2.0).max(0.0), (body_h - m).max(0.0))
+            } else {
+                Rect::default()
+            }
+        };
+        let sidebar = card(left - full_w[0] + m, full_w[0], left);
+        let right_sidebar = card(width - right + ISLAND_GAP / 2.0, full_w[1], right);
+        let files = if files_right { right_sidebar } else { sidebar };
+        let sidebar_header = Rect::new(files.x, TOP_BAR_END, files.w, SIDEBAR_HEADER);
+        let tree = Rect::new(files.x, sidebar_header.bottom(), files.w, (files.bottom() - sidebar_header.bottom()).max(0.0));
+        let divider = |x, visible, s: f32| {
+            if s >= 1.0 && visible > m { Rect::new(x - 3.0, 0.0, 6.0, body_h) } else { Rect::default() }
+        };
+        let splitter = divider(left, left, shown[0]);
+        let right_sidebar_splitter = divider(width - right, right, shown[1]);
+        let main_x = (left + ISLAND_GAP / 2.0).max(m);
+        let right_inset = (right + ISLAND_GAP / 2.0).max(m);
+        let main_w = (width - right_inset - main_x).max(0.0);
         let top_bar = Rect::new(main_x, m, main_w, TOP_BAR);
 
         // 侧栏开关固定在红绿灯右侧，侧栏展开、收起和动画期间位置不变，连续点击时无需重新定位。
@@ -219,12 +244,15 @@ impl Layout {
         Layout {
             window,
             sidebar,
+            right_sidebar,
             sidebar_header,
             tree,
             outline: Rect::default(),
             tree_filter: Rect::default(),
             splitter,
+            right_sidebar_splitter,
             sidebar_button,
+            right_sidebar_button: Rect::default(),
             top_bar,
             controls: Rect::default(),
             controls_left: Rect::default(),

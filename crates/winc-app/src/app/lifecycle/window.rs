@@ -509,16 +509,20 @@ impl App {
             true => self.bars.find.row_heights(),
             false => (0.0, 0.0),
         };
-        let (panel, shown) = (self.panels.sidebar.width, self.sidebar_shown());
+        let panel_widths = [self.panels.sidebar.width, self.panels.sidebar.right_width];
+        let shown = [self.sidebar_shown_side(false), self.sidebar_shown_side(true)];
+        let sidebar_sides = [false, true].map(|right| self.sidebar_active_view(right).is_some());
         self.layout = Layout::compute(
             w,
             h,
-            panel,
+            panel_widths,
             shown,
             rows,
             self.gutter_width(),
             status_height,
             self.left_controls_end(),
+            sidebar_sides,
+            self.sidebar_view_on_right(crate::layout::SidebarView::Files),
         );
         // 缩略图的行高取整到物理像素，行与行之间不出现半个像素的接缝；至少两个物理像素，微缩
         // 字形才有笔画可见。
@@ -577,7 +581,7 @@ impl App {
         self.place_outline();
         self.place_tree_filter();
         // 搜索有自己的列表，不能命中工作区文件树原来的区域。
-        if self.panels.sidebar.view == SidebarView::Search {
+        if !self.sidebar_view_shown(SidebarView::Files) {
             let tree = self.layout.tree;
             self.layout.tree = Rect::new(tree.x, tree.y, 0.0, 0.0);
         }

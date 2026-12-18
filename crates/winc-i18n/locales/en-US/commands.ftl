@@ -236,6 +236,7 @@ cmd-open-selected = Open
 cmd-preview-selected = Open (Keep Focus in File Tree)
 cmd-find-in-folder = Find in Folder…
 cmd-toggle-sidebar = Show or Hide Sidebar
+cmd-toggle-right-sidebar = Show or Hide Right Sidebar
 cmd-focus-sidebar = Focus Sidebar
 cmd-show-files = Show Files
 cmd-show-outline = Show Outline

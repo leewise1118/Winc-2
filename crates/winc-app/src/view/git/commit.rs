@@ -158,7 +158,7 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
     if let Some(rows) = app.history_rows_area() {
         let scroll = drawn_scroll(app.git.commit.history.scroll);
         let content = app.history_max_scroll() + rows.h;
-        let track = rows.intersect(app.layout.sidebar);
+        let track = rows.intersect(app.sidebar_view_rect(crate::layout::SidebarView::Commit));
         draw_scrollbar(
             app,
             frame,
@@ -205,7 +205,7 @@ fn draw_empty(
     let bottom = draw_empty_state(
         app,
         frame,
-        (list, sidebar_span(app)),
+        (list, sidebar_span(app.sidebar_view_rect(crate::layout::SidebarView::Commit))),
         t!("git-commit-view-empty"),
         detail.as_deref(),
     );
@@ -253,7 +253,7 @@ fn draw_no_repository(
     let list = parts.list;
     let detail = t!("git-no-repository-detail");
     let title = t!("git-not-a-repository");
-    let mut top = draw_empty_state(app, frame, (list, sidebar_span(app)), title, Some(detail));
+    let mut top = draw_empty_state(app, frame, (list, sidebar_span(app.sidebar_view_rect(crate::layout::SidebarView::Commit))), title, Some(detail));
     let buttons = [
         (
             CommitTarget::InitRepository,
@@ -686,7 +686,7 @@ fn draw_list_fade(app: &App, frame: &mut Frame<'_>, list: Rect, rest: f32) {
     }
     let edge = Rect::new(list.x, list.bottom() - TAB_FADE, list.w, TAB_FADE);
     let color = app.palette.sidebar_bg;
-    frame.within(list.intersect(app.layout.sidebar), |frame| {
+    frame.within(list.intersect(app.sidebar_view_rect(crate::layout::SidebarView::Commit)), |frame| {
         frame.with_opacity(strength, |frame| fade_up(app, frame, edge, color));
     });
 }
@@ -901,7 +901,7 @@ fn draw_compose(
     wrap: AreaWrap,
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) -> Option<Rect> {
-    let panel = app.layout.sidebar;
+    let panel = app.sidebar_view_rect(crate::layout::SidebarView::Commit);
     let mut leaving = Vec::new();
     let hits = if app.commit_compose_shown() {
         hits
@@ -921,7 +921,7 @@ fn draw_card(
 ) -> Option<Rect> {
     let card = parts.card?;
     let p = &*app.palette;
-    let panel = app.layout.sidebar;
+    let panel = app.sidebar_view_rect(crate::layout::SidebarView::Commit);
     let focused = app.focus == Focus::CommitMessage;
     field_box(app, frame, card, p.sidebar_bg, focused, false);
     // 框高过渡途中文字按过渡结束后的高度排版，只绘制在当前的框内，行的位置和滚动量不随框高变化。

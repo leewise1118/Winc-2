@@ -41,7 +41,7 @@ pub(in crate::view) fn draw_outline(app: &mut App, frame: &mut Frame<'_>) {
     // 在辅助栏中时画在面板的卡片上，标签就是标题，没有标题行。
     if !app.outline_docked() {
         let p = &*app.palette;
-        let clip = app.layout.sidebar.intersect(section);
+        let clip = app.sidebar_view_rect(crate::layout::SidebarView::Files).intersect(section);
         // 文件树滚到底时最后几行延伸到大纲下方：先铺侧栏底色遮住它们，再画分隔线。
         frame.surface_clipped(section, 0.0, p.sidebar_bg, clip);
         let line = Rect::new(section.x, section.y, section.w, 1.0);

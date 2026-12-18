@@ -7,13 +7,13 @@ impl App {
     /// 返回侧栏顶部切换按钮、搜索面板和大纲（含编辑区右侧的大纲）中的悬停目标；不在这些位置
     /// 时返回 `None`。
     pub(super) fn panel_hover_at(&self, x: f32, y: f32) -> Option<Hover> {
-        let sidebar = self.layout.sidebar;
+        let in_sidebar = self.layout.sidebar.contains(x, y) || self.layout.right_sidebar.contains(x, y);
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
 
         let spilled = self.in_commit_overflow(x, y) || self.in_result_overflow(x, y);
-        if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled) {
+        if !(in_sidebar || spilled) {
             return None;
         }
 
@@ -21,20 +21,23 @@ impl App {
             return Some(Hover::ViewTab(view));
         }
         // 第二行的项目和分支，三个视图都一样。
-        if self.hits.project.contains(x, y) {
+        if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
             return Some(Hover::ProjectName);
         }
 
         // 文件视图底部的大纲：按绘制时记下的位置找；分隔条由 `Target::Splitter` 处理。
         if self.layout.outline.contains(x, y) {
-            if self.panels.sidebar.visible && self.layout.splitter.contains(x, y) {
+            if (self.panels.sidebar.visible && self.layout.splitter.contains(x, y))
+                || (self.panels.sidebar.right_visible
+                    && self.layout.right_sidebar_splitter.contains(x, y))
+            {
                 return None;
             }
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
 
         // 提交视图：输入框之外按绘制时记下的位置找。
-        if self.commit_shown() && y >= self.panel_rect().y {
+        if self.commit_shown() && (self.sidebar_view_rect(crate::layout::SidebarView::Commit).contains(x, y) || self.in_commit_overflow(x, y)) && y >= crate::theme::TOP_BAR_END {
             // 分隔条由 `Target::Splitter` 处理，写全名的那一行除外（见 `on_sidebar_splitter`）。
             if self.on_sidebar_splitter(x, y) {
                 return None;
@@ -408,11 +411,12 @@ impl App {
     /// 这一行，与看到的一致；其他高度仍可拖动分隔条。鼠标从编辑区一侧移到分隔条上时没有行在写
     /// 全名，分隔条照常可以拖动。
     pub(super) fn on_sidebar_splitter(&self, x: f32, y: f32) -> bool {
-        self.panels.sidebar.visible
-            && self.layout.splitter.contains(x, y)
-            && !self.over_tree_overflow_row(y)
-            && !self.over_commit_overflow_row(y)
-            && !self.over_result_overflow_row(y)
+        ((self.panels.sidebar.visible && self.layout.splitter.contains(x, y))
+            || (self.panels.sidebar.right_visible
+                && self.layout.right_sidebar_splitter.contains(x, y)))
+            && !self.in_tree_overflow(x, y)
+            && !self.in_commit_overflow(x, y)
+            && !self.in_result_overflow(x, y)
     }
 
     /// 按下大纲中的一处：标题行、箭头、符号行按绘制时记下的位置处理，列表的空白处把焦点交给
@@ -437,19 +441,22 @@ impl App {
 
     /// 是否已处理对侧栏顶部切换按钮、搜索面板或大纲（含编辑区右侧的大纲）的点击。
     pub(super) fn click_panel(&mut self, x: f32, y: f32) -> bool {
-        let sidebar = self.layout.sidebar;
+        let in_sidebar = self.layout.sidebar.contains(x, y) || self.layout.right_sidebar.contains(x, y);
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             self.click_outline(x, y);
             return true;
         }
 
         let spilled = self.in_commit_overflow(x, y) || self.in_result_overflow(x, y);
-        if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled) {
+        if !(in_sidebar || spilled) {
             return false;
         }
 
         // 点击切换按钮：已在该页时也把焦点交给它（文件树或搜索输入框）。
         if let Some(view) = hit(&self.sidebar_tabs(), x, y) {
+            if self.pointer.modifiers.shift_key() {
+                self.toggle_sidebar_view_side(view);
+            }
             match view {
                 SidebarView::Files => self.show_files(),
                 SidebarView::Search => self.show_global_search(false, None),
@@ -458,20 +465,23 @@ impl App {
 
             return true;
         }
-        if self.hits.project.contains(x, y) {
+        if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
             self.open_project_menu();
             return true;
         }
 
         if self.layout.outline.contains(x, y) {
-            if self.panels.sidebar.visible && self.layout.splitter.contains(x, y) {
+            if (self.panels.sidebar.visible && self.layout.splitter.contains(x, y))
+                || (self.panels.sidebar.right_visible
+                    && self.layout.right_sidebar_splitter.contains(x, y))
+            {
                 return false;
             }
             self.click_outline(x, y);
             return true;
         }
 
-        if self.commit_shown() && y >= self.panel_rect().y {
+        if self.commit_shown() && (self.sidebar_view_rect(crate::layout::SidebarView::Commit).contains(x, y) || self.in_commit_overflow(x, y)) && y >= crate::theme::TOP_BAR_END {
             if self.on_sidebar_splitter(x, y) {
                 return false;
             }
@@ -485,7 +495,7 @@ impl App {
             return true;
         }
 
-        if self.panels.sidebar.view != SidebarView::Search || y < self.panel_rect().y {
+        if !self.panel_shown() || !(self.panel_rect().contains(x, y) || self.in_result_overflow(x, y)) {
             return false;
         }
 

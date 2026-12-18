@@ -316,6 +316,7 @@ pub enum Action {
     FindInFolder,
 
     ToggleSidebar,
+    ToggleRightSidebar,
     FocusSidebar,
     ShowFiles,
     ShowOutline,

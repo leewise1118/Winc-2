@@ -875,7 +875,7 @@ impl App {
         if self.git_adopt_repositories([root.clone()]) {
             self.git_read_summaries();
         }
-        let stay = self.panels.sidebar.view == SidebarView::Commit
+        let stay = self.commit_shown()
             || self.git.commit.busy
             || self.git.branch.running.is_some()
             || !self.git.commit.message_unwritten();
@@ -1000,8 +1000,15 @@ impl App {
         // 不再位于仓库中时提交视图不可用，切换回文件树；焦点位于提交视图时同样移出，
         // 否则键入的文字会进入不可见的输入框。
         if self.git.root.is_none() {
+            for slot in &mut self.panels.sidebar.side_views {
+                if *slot == Some(SidebarView::Commit) {
+                    *slot = None;
+                }
+            }
             if self.panels.sidebar.view == SidebarView::Commit {
                 self.set_sidebar_view(SidebarView::Files);
+            } else {
+                self.relayout();
             }
             if matches!(self.focus, Focus::CommitMessage | Focus::CommitList) {
                 let focus = if self.editor.active.is_some() {

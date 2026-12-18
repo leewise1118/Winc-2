@@ -156,7 +156,7 @@ impl App {
     /// 输入框与侧栏搜索面板的同高，左右与标题行的项目名、右端的按钮对齐。
     pub(in crate::app) fn place_tree_filter(&mut self) {
         let shown = self.panels.tree.filter.is_some()
-            && self.panels.sidebar.view == crate::layout::SidebarView::Files;
+            && self.sidebar_view_shown(crate::layout::SidebarView::Files);
         let l = &mut self.layout;
         l.tree_filter = Rect::default();
         if !shown || l.tree.h <= 0.0 {

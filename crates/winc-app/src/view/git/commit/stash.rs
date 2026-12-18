@@ -15,7 +15,7 @@ pub(super) fn draw_stashes(
         return;
     };
     let p = &*app.palette;
-    let clip = app.layout.sidebar.intersect(area);
+    let clip = app.sidebar_view_rect(crate::layout::SidebarView::Commit).intersect(area);
     let active_divider = app.commit_drawer_divider_active(crate::app::CommitDrawer::Stashes);
     frame.rect_clipped(
         Rect::new(

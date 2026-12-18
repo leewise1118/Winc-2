@@ -218,6 +218,7 @@ impl Action {
             | PreviewSelected
             | FindInFolder => Group::Tree,
             ToggleSidebar
+                | ToggleRightSidebar
             | FocusSidebar
             | ShowFiles
             | ShowOutline

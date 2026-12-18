@@ -116,7 +116,7 @@ pub struct Hits {
     /// 冲突卡片及其按钮的位置，绘制时记录；当前文档没有冲突时为 `None`。
     pub(crate) conflict_card: Option<(Rect, Vec<(Rect, ConflictAction)>)>,
     /// 侧栏标题行项目名的可点击区域，绘制时填入。
-    pub(crate) project: Rect,
+    pub(crate) sidebar_projects: [Rect; 2],
     /// 差异标签中的可点击区域（标题栏按钮、折叠的行），绘制时更新。
     pub(crate) diff: Vec<(Rect, DiffTarget)>,
     /// 状态栏右侧各可点击项的区域。
@@ -260,7 +260,7 @@ impl Hits {
             commit,
             search_open_folder,
             conflict_card,
-            project,
+            sidebar_projects,
             diff,
             status,
             plugin_status,
@@ -340,7 +340,7 @@ impl Hits {
         commit.clear();
         *search_open_folder = None;
         *conflict_card = None;
-        *project = Rect::default();
+        *sidebar_projects = [Rect::default(); 2];
         diff.clear();
         status.clear();
         plugin_status.clear();

@@ -389,7 +389,7 @@ impl GlobalSearch {
 impl App {
     /// 返回侧栏中顶栏以下的区域，搜索面板绘制在这里。
     pub(crate) fn panel_rect(&self) -> Rect {
-        let s = self.layout.sidebar;
+        let s = self.sidebar_view_rect(SidebarView::Search);
         Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0))
     }
 
@@ -456,7 +456,73 @@ impl App {
 
     /// 搜索控件是否正在显示：侧栏正在显示搜索视图。
     pub(crate) fn panel_shown(&self) -> bool {
-        self.panels.sidebar.view == SidebarView::Search && self.layout.sidebar.right() > 0.0
+        self.sidebar_view_shown(SidebarView::Search)
+    }
+
+    pub(crate) fn sidebar_view_on_right(&self, view: SidebarView) -> bool {
+        match view {
+            SidebarView::Files => self.config.ui_files_on_right,
+            SidebarView::Search => self.config.ui_search_on_right,
+            SidebarView::Commit => self.config.ui_commit_on_right,
+        }
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn sidebar_active_view(&self, right: bool) -> Option<SidebarView> {
+        let views = self.sidebar_views();
+        let matches = |view| self.sidebar_view_on_right(view) == right && views.contains(&view);
+        let current = self.panels.sidebar.view;
+        if self.sidebar_view_on_right(current) == right {
+            Some(current)
+        } else {
+            self.panels.sidebar.side_views[usize::from(right)]
+                .filter(|view| matches(*view))
+                .or_else(|| views.into_iter().find(|view| self.sidebar_view_on_right(*view) == right))
+        }
+    }
+
+    pub(crate) fn sidebar_view_rect(&self, view: SidebarView) -> Rect {
+        if self.sidebar_view_on_right(view) { self.layout.right_sidebar } else { self.layout.sidebar }
+    }
+
+    pub(crate) fn sidebar_view_shown(&self, view: SidebarView) -> bool {
+        self.sidebar_active_view(self.sidebar_view_on_right(view)) == Some(view)
+            && self.sidebar_view_rect(view).w > 0.0
+    }
+
+    pub(crate) fn project_header_hit(&self) -> Option<Rect> {
+        let (x, y) = self.pointer.mouse;
+        self.hits
+            .sidebar_projects
+            .into_iter()
+            .find(|rect| rect.w > 0.0 && rect.contains(x, y))
+            .or_else(|| {
+                let active = usize::from(self.sidebar_view_on_right(self.panels.sidebar.view));
+                [
+                    self.hits.sidebar_projects[active],
+                    self.hits.sidebar_projects[1 - active],
+                ]
+                .into_iter()
+                .find(|rect| rect.w > 0.0)
+            })
+    }
+
+    pub(in crate::app) fn toggle_sidebar_view_side(&mut self, view: SidebarView) {
+        let on_right = !self.sidebar_view_on_right(view);
+        let right = Some(on_right);
+        match view {
+            SidebarView::Files => self.config.ui_files_on_right = right,
+            SidebarView::Search => self.config.ui_search_on_right = right,
+            SidebarView::Commit => self.config.ui_commit_on_right = right,
+        }
+        self.panels.sidebar.side_views[usize::from(on_right)] = Some(view);
+        self.panels.sidebar.view_slide = None;
+        if !self.sidebar_open_side(on_right) {
+            self.set_sidebar_side(on_right, true);
+        }
+        self.save_config();
+        self.relayout();
+        self.request_redraw();
     }
 
     /// 把侧栏切换到视图 `view`（文件树或搜索）。
@@ -466,9 +532,16 @@ impl App {
         }
 
         let from = std::mem::replace(&mut self.panels.sidebar.view, view);
-        self.panels.sidebar.view_slide = self
-            .clock(crate::app::animation::VIEW_SLIDE)
-            .map(|clock| (from, clock));
+        let side = usize::from(self.sidebar_view_on_right(from));
+        self.panels.sidebar.side_views[side] = Some(from);
+        self.panels.sidebar.view_slide = if self.sidebar_view_on_right(from)
+            == self.sidebar_view_on_right(view)
+        {
+            self.clock(crate::app::animation::VIEW_SLIDE)
+                .map(|clock| (from, clock))
+        } else {
+            None
+        };
         self.finish_name_input();
         self.relayout();
 
@@ -490,8 +563,9 @@ impl App {
     pub(in crate::app) fn show_files(&mut self) {
         self.set_sidebar_view(SidebarView::Files);
 
-        if !self.panels.sidebar.visible {
-            self.set_sidebar(true);
+        let right = self.sidebar_view_on_right(SidebarView::Files);
+        if !self.sidebar_open_side(right) {
+            self.set_sidebar_side(right, true);
         }
 
         self.set_focus(Focus::Tree);
@@ -515,8 +589,9 @@ impl App {
         self.set_sidebar_view(SidebarView::Search);
         self.sync_search_history_fields();
 
-        if !self.panels.sidebar.visible {
-            self.set_sidebar(true);
+        let right = self.sidebar_view_on_right(SidebarView::Search);
+        if !self.sidebar_open_side(right) {
+            self.set_sidebar_side(right, true);
         }
 
         if let Some(seed) = seed

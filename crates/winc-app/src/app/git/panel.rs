@@ -603,8 +603,10 @@ impl App {
             &mut l.gutter,
             &mut l.text,
             &mut l.sidebar,
+            &mut l.right_sidebar,
             &mut l.tree,
             &mut l.splitter,
+            &mut l.right_sidebar_splitter,
         ] {
             rect.h = (rect.h - cut).max(0.0);
         }

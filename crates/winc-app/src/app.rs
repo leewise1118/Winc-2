@@ -673,6 +673,7 @@ enum Drag {
         moving: bool,
     },
     Splitter {
+        right: bool,
         start_x: f32,
         start_width: f32,
     },

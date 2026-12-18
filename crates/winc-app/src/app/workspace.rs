@@ -45,11 +45,16 @@ pub(super) mod watch;
 /// 侧栏的界面状态：宽度、是否显示、当前视图，以及显示隐藏和切换视图的过渡。
 pub struct Sidebar {
     pub(in crate::app) width: f32,
+    pub(in crate::app) right_width: f32,
     /// 侧栏是否应显示；动画进行中取动画的终点。
     pub(in crate::app) visible: bool,
+    /// 右侧栏是否应显示；动画进行中取动画的终点。
+    pub(in crate::app) right_visible: bool,
     pub(in crate::app) motion: Option<SidebarMotion>,
+    pub(in crate::app) right_motion: Option<SidebarMotion>,
     /// 侧栏当前显示文件树还是全局搜索。
     pub(crate) view: SidebarView,
+    pub(crate) side_views: [Option<SidebarView>; 2],
     /// 切换侧栏视图时，视图切换器中选中的一段从上一个视图滑入：记录上一个视图和动画时钟。
     pub(crate) view_slide: Option<(SidebarView, crate::app::animation::Clock)>,
 }
@@ -58,9 +63,13 @@ impl Default for Sidebar {
     fn default() -> Self {
         Self {
             width: DEFAULT_PANEL_WIDTH,
+            right_width: DEFAULT_PANEL_WIDTH,
             visible: false,
+            right_visible: true,
             motion: None,
+            right_motion: None,
             view: SidebarView::Files,
+            side_views: [None, None],
             view_slide: None,
         }
     }

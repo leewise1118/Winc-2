@@ -665,7 +665,7 @@ impl App {
                 GitAnchor::Location => parts.location.unwrap_or(parts.branch),
                 _ => parts.branch,
             };
-            let sidebar = self.layout.sidebar;
+            let sidebar = self.sidebar_view_rect(crate::layout::SidebarView::Commit);
             (row, sidebar.bottom() - (row.x - sidebar.x))
         };
         let y = row.bottom() + GIT_PICKER_GAP;

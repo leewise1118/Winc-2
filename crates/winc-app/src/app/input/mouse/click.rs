@@ -39,6 +39,7 @@ impl App {
                 | Target::NoticeClose(_)
                 | Target::TreeTool(_)
                 | Target::SidebarButton
+                | Target::RightSidebarButton
                 | Target::NewTab
                 | Target::Preview(_)
                 | Target::Browser
@@ -536,26 +537,49 @@ impl App {
                 self.click_field(x, y);
             }
             Target::Search => self.click_search(x, y),
-            // 双击分隔条恢复默认宽度。
+            // 双击分隔条恢复对应一侧的默认宽度。
             Target::Splitter if self.click_count(x, y) == 2 => {
-                self.panels.sidebar.width = DEFAULT_PANEL_WIDTH;
+                if self.layout.right_sidebar_splitter.contains(x, y) {
+                    self.panels.sidebar.right_width = DEFAULT_PANEL_WIDTH;
+                } else {
+                    self.panels.sidebar.width = DEFAULT_PANEL_WIDTH;
+                }
                 self.remember_panel_width();
                 self.relayout();
                 self.request_redraw();
             }
             // 从看到的宽度开始拖：记下的宽度可能比这个窗口放得下的大，否则开头一段拖了没有反应。
             Target::Splitter => {
+                let right = self.layout.right_sidebar_splitter.contains(x, y);
                 let least = self.min_panel_width();
-                let most = (self.layout.window.w - 320.0).max(least);
+                let other = if right {
+                    if self.layout.sidebar.w > 0.0 {
+                        self.layout.sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                    } else {
+                        0.0
+                    }
+                } else if self.layout.right_sidebar.w > 0.0 {
+                    self.layout.right_sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                } else {
+                    0.0
+                };
+                let most = (self.layout.window.w - 320.0 - other).max(least);
+                let current = if right {
+                    self.panels.sidebar.right_width
+                } else {
+                    self.panels.sidebar.width
+                };
                 self.pointer.drag = Drag::Splitter {
+                    right,
                     start_x: x,
-                    start_width: self.panels.sidebar.width.clamp(least, most),
+                    start_width: current.clamp(least, most),
                 };
             }
             Target::TreeTool(tool) => self.run_tree_tool(tool),
             Target::TreeMore => self.open_tree_tools_menu(),
             Target::ProjectName => self.open_project_menu(),
             Target::SidebarButton => self.toggle_sidebar(),
+            Target::RightSidebarButton => self.toggle_right_sidebar(),
             Target::NewTab => self.press_new_tab(),
             Target::TabList => self.open_tab_list_menu(),
             Target::Preview(mode) => self.choose_preview_mode(mode),

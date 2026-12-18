@@ -278,7 +278,7 @@ impl App {
             AuxTab::Outline if !self.outline_docked() => None,
             _ => Some(self.aux_tab_right(tab)),
         };
-        let sidebar = self.layout.sidebar;
+        let sidebar = self.sidebar_view_rect(crate::layout::SidebarView::Files);
         if sidebar.contains(x, y) {
             return (tab == AuxTab::Outline && here.is_some())
                 .then_some((AuxDrop::Sidebar, sidebar));

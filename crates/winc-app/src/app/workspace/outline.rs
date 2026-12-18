@@ -276,7 +276,7 @@ impl App {
         if self.outline_docked() {
             return o.w > 0.0 && o.h > 0.0;
         }
-        self.layout.sidebar.right() > 0.0 && o.h > OUTLINE_HEADER
+        self.sidebar_view_shown(SidebarView::Files) && o.h > OUTLINE_HEADER
     }
 
     /// 大纲在辅助栏中显示时，列表铺满辅助标签所在面板标签栏以下的部分；在终端面板排好之后调用。
@@ -303,10 +303,11 @@ impl App {
         if self.outline_docked() {
             return;
         }
+        let files_shown = self.sidebar_view_shown(SidebarView::Files);
         let l = &mut self.layout;
         l.outline = Rect::default();
         let off = self.config.outline == Some(false);
-        if off || self.panels.sidebar.view != SidebarView::Files || l.tree.h <= 0.0 {
+        if off || !files_shown || l.tree.h <= 0.0 {
             return;
         }
         let room = (l.tree.h - OUTLINE_HEADER - OUTLINE_MIN).max(0.0);
