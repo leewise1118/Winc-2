@@ -160,6 +160,7 @@ use When::*;
 /// 预览的显示方式在 Windows、Linux 上用 `Shift+Alt`：Windows 把 `AltGr` 当作 `Ctrl+Alt`，
 /// 不少键盘布局用 `AltGr` 加数字输入 `~`、`^` 等字符。
 pub(super) const COMMON: &[PresetRow] = &[
+    row(ToggleAgent, Everywhere, &["alt+cmd+a"], &["ctrl+alt+a"]),
     row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["shift+alt+1"]),
     row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
     row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),

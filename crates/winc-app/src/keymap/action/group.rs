@@ -221,6 +221,10 @@ impl Action {
                 | ToggleRightSidebar
             | FocusSidebar
             | ShowFiles
+            | DockAgent
+            | SplitAgent
+            | AgentToEditor
+            | ToggleAgent
             | ShowOutline
             | IncreaseFontSize
             | DecreaseFontSize

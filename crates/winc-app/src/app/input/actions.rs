@@ -544,6 +544,10 @@ impl App {
             ToggleRightSidebar => self.toggle_right_sidebar(),
             FocusSidebar => self.focus_sidebar(),
             ShowFiles => self.show_files(),
+            DockAgent => self.show_agent(),
+            SplitAgent => self.split_agent(),
+            AgentToEditor => self.agent_to_editor(),
+            ToggleAgent => self.toggle_agent(),
             IncreaseFontSize => self.step_font_size(Some(true)),
             DecreaseFontSize => self.step_font_size(Some(false)),
             ResetFontSize => self.step_font_size(None),
@@ -1074,6 +1078,7 @@ impl App {
         let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
+            SidebarView::Agent => Focus::Agent,
             SidebarView::Commit => self.commit_view_focus(),
         };
         self.set_focus(focus);

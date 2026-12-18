@@ -234,6 +234,7 @@ impl App {
         }
 
         match self.focus {
+            Focus::Agent => {}
             Focus::Editor => self.on_key_editor(&EditorKey::of(event), cmd),
             Focus::Search | Focus::Replace => self.on_key_search(event, &base, cmd),
             Focus::Prompt => self.on_key_prompt(event, &base, cmd),

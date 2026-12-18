@@ -524,6 +524,7 @@ pub enum UserEvent {
 /// 键盘焦点所在的区域。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
+    Agent,
     Editor,
     Tree,
     /// 文件树上方的过滤框。

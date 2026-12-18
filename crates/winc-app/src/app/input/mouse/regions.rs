@@ -20,6 +20,13 @@ impl App {
         if let Some(view) = hit(&self.sidebar_tabs(), x, y) {
             return Some(Hover::ViewTab(view));
         }
+        if self.sidebar_view_shown(SidebarView::Agent)
+            && self.sidebar_view_rect(SidebarView::Agent).contains(x, y)
+            && y >= crate::theme::TOP_BAR_END
+            && !self.on_sidebar_splitter(x, y)
+        {
+            return Some(Hover::None);
+        }
         // 第二行的项目和分支，三个视图都一样。
         if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
             return Some(Hover::ProjectName);
@@ -460,9 +467,16 @@ impl App {
             match view {
                 SidebarView::Files => self.show_files(),
                 SidebarView::Search => self.show_global_search(false, None),
+                SidebarView::Agent => self.show_agent(),
                 SidebarView::Commit => self.show_commit(),
             }
 
+            return true;
+        }
+        if self.sidebar_view_shown(SidebarView::Agent)
+            && self.sidebar_view_rect(SidebarView::Agent).contains(x, y)
+        {
+            self.click_agent(false, x, y);
             return true;
         }
         if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {

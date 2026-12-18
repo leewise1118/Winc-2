@@ -47,6 +47,7 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
                     app.ime.cursor = Some(caret);
                 }
             }
+            SidebarView::Agent => draw_agent(app, frame, false),
             SidebarView::Commit => draw_commit_view(app, frame),
             SidebarView::Files => {
                 draw_project_header(app, frame);

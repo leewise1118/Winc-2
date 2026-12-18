@@ -381,7 +381,7 @@ impl App {
         self.caches.minimap.get_mut().retain_panes(&alive);
     }
 
-    pub(in crate::app) fn showing_background_pane(&self) -> bool {
+    pub(crate) fn showing_background_pane(&self) -> bool {
         self.panes
             .front
             .is_some_and(|front| front != self.editor.panes.focused)
@@ -860,6 +860,9 @@ impl App {
 
     /// 向右（`Axis::Row`）或向下拆分前台窗格，新窗格打开当前标签。
     pub(in crate::app) fn split_editor(&mut self, axis: Axis) {
+        if self.agent_in_editor() && self.editor.tab_count() < 2 {
+            return;
+        }
         self.capture_panes();
         let old = self.editor.panes.focused;
         self.settle_editor_glide();
@@ -868,6 +871,9 @@ impl App {
         }
         // 编辑器已经把新窗格换到前台；标签栏和滚动条跟着换。
         self.park_pane_ui(old);
+        if self.agent_in_editor() {
+            self.editor.remove_from_pane(old, self.editor.active().unwrap().id);
+        }
         self.set_focus(Focus::Editor);
         self.relayout();
         self.request_redraw();
@@ -909,7 +915,9 @@ impl App {
             return;
         }
         self.split_editor(axis);
-        self.editor.remove_from_pane(old, doc);
+        if !self.agent_in_editor() {
+            self.editor.remove_from_pane(old, doc);
+        }
         self.relayout();
     }
 

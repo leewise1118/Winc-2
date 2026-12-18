@@ -260,6 +260,7 @@ impl App {
         let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
+            SidebarView::Agent => Focus::Agent,
             SidebarView::Commit => self.commit_view_focus(),
         };
         self.set_focus(focus);

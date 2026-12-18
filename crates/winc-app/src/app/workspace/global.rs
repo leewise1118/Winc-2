@@ -463,6 +463,7 @@ impl App {
         match view {
             SidebarView::Files => self.config.ui_files_on_right,
             SidebarView::Search => self.config.ui_search_on_right,
+            SidebarView::Agent => return self.config.ui_agent_on_right.unwrap_or(true),
             SidebarView::Commit => self.config.ui_commit_on_right,
         }
         .unwrap_or(false)
@@ -513,6 +514,7 @@ impl App {
         match view {
             SidebarView::Files => self.config.ui_files_on_right = right,
             SidebarView::Search => self.config.ui_search_on_right = right,
+            SidebarView::Agent => self.config.ui_agent_on_right = right,
             SidebarView::Commit => self.config.ui_commit_on_right = right,
         }
         self.panels.sidebar.side_views[usize::from(on_right)] = Some(view);

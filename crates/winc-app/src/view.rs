@@ -81,9 +81,36 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 4] {
     ]
 }
 
+fn draw_agent(app: &App, frame: &mut Frame<'_>, editor: bool) {
+    let (row, move_button, split) = app.agent_header(editor);
+    let right = app.sidebar_view_on_right(crate::layout::SidebarView::Agent);
+    let p = &app.palette;
+    let color = if (editor && app.focus == crate::app::Focus::Editor && !app.showing_background_pane())
+        || (!editor && app.focus == crate::app::Focus::Agent)
+    {
+        p.accent
+    } else {
+        p.text_muted
+    };
+    ui_text(frame, app, row.x + 12.0, row, "Agent", color, row);
+    for button in [move_button, split] {
+        if button.contains(app.mouse().0, app.mouse().1) {
+            frame.rect_clipped(button.inset(3.0, 3.0), 5.0, p.current_file, row);
+        }
+    }
+    if editor {
+        icons::panel(frame, center(move_button), right, color, row);
+    } else {
+        icons::to_editor(frame, center(move_button), right, color, row);
+    }
+    icons::split(frame, center(split), color, row);
+}
+
 /// 绘制编辑区；差异和日志的点击区域裁剪在编辑区内，包括终端最大化后的零宽、零高区域。
 fn draw_editor(app: &mut App, frame: &mut Frame<'_>) {
-    if app.editor.active().is_some_and(|doc| doc.terminal) {
+    if app.agent_in_editor() {
+        draw_agent(app, frame, true);
+    } else if app.editor.active().is_some_and(|doc| doc.terminal) {
         terminal::draw_editor_terminal(app, frame);
     } else {
         editor::draw_editor(app, frame);

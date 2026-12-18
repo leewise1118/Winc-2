@@ -226,3 +226,16 @@ fn global_find_in_files_reaches_terminal_while_editor_find_does_not() {
     assert!(!Action::Replace.reaches_terminal());
     assert!(Action::OpenSearchDialog.reaches_terminal());
 }
+
+#[test]
+fn agent_panel_shortcut_is_unambiguous_across_presets() {
+    for preset in Preset::ALL {
+        for (os, spec) in [(Os::Mac, "alt+cmd+a"), (Os::Windows, "ctrl+alt+a"), (Os::Linux, "ctrl+alt+a")] {
+            let table = Custom::default().apply(preset, os);
+            let (stroke, _) = parse_spec(spec).unwrap();
+            for context in [Context::Editor, Context::Tree, Context::Terminal, Context::Other] {
+                assert_eq!(lookup(&table, stroke, None, context), Lookup::Run(vec![Action::ToggleAgent]));
+            }
+        }
+    }
+}

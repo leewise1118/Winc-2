@@ -783,6 +783,7 @@ impl App {
                     self.pointer.drag = Drag::LogText;
                 }
             }
+            Target::Editor if self.agent_in_editor() => self.click_agent(true, x, y),
             Target::Editor | Target::InlineBlame(_) => self.click_editor(x, y),
             Target::Picture => self.click_picture(x, y),
             Target::Table => {

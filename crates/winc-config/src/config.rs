@@ -334,6 +334,8 @@ pub struct Config {
     pub ui_search_on_right: Option<bool>,
     #[doc = "Whether the Commit view opens on the right."]
     pub ui_commit_on_right: Option<bool>,
+    /// Dock the Agent Panel on the right by default.
+    pub ui_agent_on_right: Option<bool>,
     /// 「在外部终端中打开」使用的终端程序；未设置时使用系统默认的终端程序。
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。

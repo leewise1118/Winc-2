@@ -61,3 +61,71 @@ fn a_stale_selection_stays_within_its_pane() {
     assert!(app.editor.document(short).is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn agent_panel_moves_one_document_between_sidebar_tab_and_split() {
+    let dir = sample_folder("agent-panes");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    let code = app.editor.active().unwrap().id;
+    app.run_action(Action::ToggleAgent);
+    app.run_action(Action::AgentToEditor);
+    let agent = app.editor.active().unwrap().id;
+    assert_ne!(agent, code);
+    for _ in 0..2 {
+        app.run_action(Action::AgentToEditor);
+        assert_eq!(app.editor.tab_count(), 2);
+        assert!(!app.sidebar_view_shown(SidebarView::Agent));
+        assert_eq!(app.editor.active().unwrap().id, agent);
+        app.run_action(Action::SplitAgent);
+        assert!(app.editor.panes.is_split());
+        assert_eq!(app.editor.tab_count(), 1);
+        assert!(!app.editor.panes.elsewhere(agent));
+        app.run_action(Action::DockAgent);
+        assert_eq!(app.focus, Focus::Agent);
+        assert!(app.sidebar_view_shown(SidebarView::Agent));
+        assert!(!app.editor.panes.is_split());
+        assert_eq!(app.editor.active().unwrap().id, code);
+        assert_eq!(app.editor.documents.len(), 1);
+    }
+}
+
+
+#[test]
+fn agent_panel_header_moves_and_docks_on_the_selected_side() {
+    let dir = sample_folder("agent-header");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::ToggleAgent);
+    paint(&mut app);
+    let (tab, _) = app.sidebar_tabs().into_iter().find(|(_, v)| *v == SidebarView::Agent).unwrap();
+    app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
+    click(&mut app, (tab.x + tab.w / 2.0, tab.y + tab.h / 2.0));
+    app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
+    paint(&mut app);
+    assert_eq!(app.sidebar_active_view(false), Some(SidebarView::Agent));
+    let side = app.layout.sidebar;
+    click(&mut app, (side.right() - 48.0, crate::theme::TOP_BAR_END + 16.0));
+    paint(&mut app);
+    assert_eq!(app.editor.tab_count(), 2);
+    let editor = app.layout.editor;
+    click(&mut app, (editor.right() - 16.0, editor.y + 16.0));
+    paint(&mut app);
+    assert_eq!(app.editor.tab_count(), 1);
+    assert_eq!(app.sidebar_active_view(false), Some(SidebarView::Agent));
+    assert_eq!(app.focus, Focus::Agent);
+}
+
+#[test]
+fn collapsing_agent_panel_tab_keeps_the_explorer_visible() {
+    let dir = sample_folder("agent-collapse");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::ToggleAgent);
+    app.toggle_sidebar_view_side(SidebarView::Agent);
+    app.run_action(Action::AgentToEditor);
+    let agent = app.editor.active().unwrap().id;
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+    app.run_action(Action::ToggleAgent);
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+    assert!(!app.sidebar_view_shown(SidebarView::Agent));
+    app.run_action(Action::ToggleAgent);
+    assert_eq!(app.editor.active().unwrap().id, agent);
+}

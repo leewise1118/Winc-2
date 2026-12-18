@@ -316,3 +316,21 @@ fn global_search_finds_opens_and_replaces() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn agent_panel_opens_focuses_and_collapses() {
+    use crate::keymap::Action::ToggleAgent;
+    let dir = search_folder("agent-docking");
+    let mut app = app_with(&dir, false);
+    app.run_action(ToggleAgent);
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+    assert_eq!(app.sidebar_active_view(true), Some(SidebarView::Agent));
+    assert!(app.sidebar_open_side(true));
+    assert_eq!(app.focus, Focus::Agent);
+    app.run_action(crate::keymap::Action::ShowFiles);
+    app.run_action(ToggleAgent);
+    assert_eq!(app.focus, Focus::Agent);
+    app.run_action(ToggleAgent);
+    assert!(!app.sidebar_open_side(true));
+    assert!(app.sidebar_open_side(false));
+}

@@ -126,6 +126,7 @@ pub fn folded_tools(kept: usize) -> &'static [TreeTool] {
 /// 侧栏显示的内容：文件树、全局搜索，或 Git 的提交视图。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SidebarView {
+    Agent,
     /// 文件树。
     #[default]
     Files,
@@ -141,6 +142,7 @@ impl SidebarView {
     /// 返回悬停提示文字（含快捷键）。
     pub fn label(self) -> String {
         match self {
+            SidebarView::Agent => with_key("Agent", Some(Action::ToggleAgent)),
             SidebarView::Files => with_key(t!("workspace-sidebar-files"), Some(Action::ShowFiles)),
             SidebarView::Search => {
                 with_key(t!("workspace-sidebar-search"), Some(Action::FindInFiles))

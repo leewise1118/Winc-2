@@ -235,6 +235,7 @@ const UI: &[Field] = &[
     bool_field!("filesOnRight", ui_files_on_right),
     bool_field!("searchOnRight", ui_search_on_right),
     bool_field!("commitOnRight", ui_commit_on_right),
+    bool_field!("agentOnRight", ui_agent_on_right),
     Field {
         key: "size",
         hint: Hint::Number,
