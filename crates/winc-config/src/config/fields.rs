@@ -156,6 +156,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("vim", VIM),
     ("git", GIT),
     ("ai", AI),
+    ("agent", AGENT),
     ("network", NETWORK),
     ("remote", REMOTE),
     ("keyboard", KEYBOARD),
@@ -166,6 +167,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
 ];
 
 pub(super) const PROJECT_SECTIONS: &[(&str, &[Field])] = &[
+    ("agent", AGENT),
     ("format", FORMAT),
     ("files", FILES),
     ("plugins", super::plugins::PROJECT_PLUGINS),
@@ -927,6 +929,76 @@ const GIT: &[Field] = &[
 ];
 
 mod ai;
+
+const AGENT: &[Field] = &[
+    string_field!("defaultProfile", agent_default_profile),
+    Field {
+        key: "profiles",
+        hint: Hint::Object,
+        read: |config, value, name, problems| {
+            let Some(entries) = value.as_object() else {
+                problems.push(t!("config-not-object", name = name));
+                return;
+            };
+            for (key, item) in entries {
+                if let Some(profile) = read_agent_profile(item) {
+                    config.agent_profiles.insert(key.clone(), profile);
+                } else {
+                    problems.key(key).push(format!("{name}.{key}: expected command (string), args (string array), env (string map)"));
+                }
+            }
+        },
+        write: |config| {
+            (!config.agent_profiles.is_empty()).then(|| {
+                Json::object(config.agent_profiles.iter().map(|(name, p)| {
+                    (
+                        name,
+                        Json::object([
+                            ("command", Json::String(p.command.clone())),
+                            (
+                                "args",
+                                Json::Array(p.args.iter().cloned().map(Json::String).collect()),
+                            ),
+                            (
+                                "env",
+                                Json::object(
+                                    p.env.iter().map(|(k, v)| (k, Json::String(v.clone()))),
+                                ),
+                            ),
+                        ]),
+                    )
+                }))
+            })
+        },
+    },
+];
+
+fn read_agent_profile(item: &Json) -> Option<AgentProfile> {
+    let command = item.get("command")?.as_str()?;
+    if command.trim().is_empty() {
+        return None;
+    }
+    let mut args = Vec::new();
+    if let Some(values) = item.get("args") {
+        for v in values.as_array()? {
+            args.push(v.as_str()?.to_owned());
+        }
+    }
+    let mut env = BTreeMap::new();
+    if let Some(values) = item.get("env") {
+        for (k, v) in values.as_object()? {
+            if k.is_empty() || k.contains(['=', '\0']) {
+                return None;
+            }
+            env.insert(k.clone(), v.as_str()?.to_owned());
+        }
+    }
+    Some(AgentProfile {
+        command: command.into(),
+        args,
+        env,
+    })
+}
 use ai::AI;
 mod commands;
 mod editor;

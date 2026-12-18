@@ -293,4 +293,5 @@ pub(crate) fn escape(out: &mut String, value: &str) {
 }
 
 #[cfg(test)]
+#[path = "json/tests.rs"]
 mod tests;

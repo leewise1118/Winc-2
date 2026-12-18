@@ -3,6 +3,7 @@
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
 mod auto_pairs;
+
 mod completion;
 pub use completion::ConfigFile;
 use completion::Hint;
@@ -37,6 +38,72 @@ pub use plugins::plugins_dir;
 pub use remote_host::{ForwardPort, RemoteHost};
 pub use transfer::{Imported, export_config, import_config};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// Launch settings for an external ACP agent.
+pub struct AgentProfile {
+    /// Executable to launch.
+    pub command: String,
+    /// Arguments passed without shell expansion.
+    pub args: Vec<String>,
+    /// Environment overrides.
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Reason the default profile cannot be launched.
+pub enum AgentProfileError {
+    /// No matching default.
+    Missing,
+    /// Project controls launch settings.
+    ProjectApprovalRequired,
+}
+
+impl Config {
+    /// Example for the empty Agent Panel. Never used as a fallback command.
+    pub const AGENT_EXAMPLE: &'static str = r#"{
+  "agent": {
+    "defaultProfile": "local",
+    "profiles": {
+      "local": { "command": "example-agent", "args": ["--acp"], "env": {} }
+    }
+  }
+}"#;
+
+    /// Build the selected command without spawning. See [Config::agent_profile]
+    /// for the scope of explicit approval.
+    pub fn agent_command(
+        &self,
+        project: Option<&Config>,
+        approved: bool,
+    ) -> Result<std::process::Command, AgentProfileError> {
+        let profile = self.agent_profile(project, approved)?;
+        let mut command = std::process::Command::new(&profile.command);
+        command.args(&profile.args).envs(&profile.env);
+        Ok(command)
+    }
+
+    /// Call on user/portable settings. Approve only the reviewed project snapshot,
+    /// including its default selection, arguments and environment. Never persist
+    /// approval in the project itself or reuse it after a reload.
+    pub fn agent_profile<'a>(
+        &'a self,
+        project: Option<&'a Config>,
+        approved: bool,
+    ) -> Result<&'a AgentProfile, AgentProfileError> {
+        let selection = project.and_then(|p| p.agent_default_profile.as_ref());
+        let name = selection
+            .or(self.agent_default_profile.as_ref())
+            .ok_or(AgentProfileError::Missing)?;
+        let local = project.and_then(|p| p.agent_profiles.get(name));
+        if !approved && (selection.is_some() || local.is_some()) {
+            return Err(AgentProfileError::ProjectApprovalRequired);
+        }
+        local
+            .or_else(|| self.agent_profiles.get(name))
+            .ok_or(AgentProfileError::Missing)
+    }
+}
+
 /// [`Config::format_commands`]、[`Config::fix_commands`] 中表示这种语言不用工具的值，配置文件中
 /// 写作 `false`。
 pub const NO_TOOL: &str = "";
@@ -48,6 +115,10 @@ pub const ENVIRONMENT_SELECT: &str = "environment";
 /// 每一项都是可选的，`None`（集合类型为空）表示用户没写过，使用默认值。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
+    /// Selected ACP profile name.
+    pub agent_default_profile: Option<String>,
+    /// ACP commands indexed by profile name.
+    pub agent_profiles: BTreeMap<String, AgentProfile>,
     /// 编辑区等宽字体，可以是字体名（如 `Menlo`），也可以是字体文件路径。
     pub editor_font: Option<String>,
     /// 编辑区字号（点）。
