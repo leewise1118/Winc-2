@@ -29,7 +29,9 @@ fn fixture() {
     let mut lines = std::io::stdin().lines();
     let mut read = |method: &str| {
         let v: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        assert_eq!(v["method"], method);
+        if !method.is_empty() {
+            assert_eq!(v["method"], method);
+        }
         v
     };
     let respond = |id: &Value, result: Value| {
@@ -50,6 +52,24 @@ fn fixture() {
             "{}",
             json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}})
         );
+    }
+    if std::env::args().nth(2).as_deref() == Some("--permissions") {
+        for id in [70, 71] {
+            println!(
+                "{}",
+                json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission",
+                "params":{"sessionId":"fixture","toolCall":{"title":"fixture only"},
+                "options":[{"name":"Allow once","optionId":"once"}]}})
+            );
+            let response = read("");
+            assert_eq!(response["id"], id);
+            let expected = if id == 70 {
+                json!({"outcome":"selected","optionId":"once"})
+            } else {
+                json!({"outcome":"cancelled"})
+            };
+            assert_eq!(response["result"]["outcome"], expected);
+        }
     }
     assert_eq!(read("session/cancel")["params"]["sessionId"], "fixture");
     respond(&prompt["id"], json!({"stopReason":"cancelled"}));

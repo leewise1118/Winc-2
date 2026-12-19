@@ -12,17 +12,32 @@ use winc_bridge::{
     session::Session,
     transport::{Bridge, Repository},
 };
-use winc_protocol::{Credentials, Frame, Request};
+use winc_protocol::{Credentials, Frame, Request, State, Status};
 
-struct Preview;
+struct Preview {
+    reading: tokio::sync::Notify,
+    cancelled: tokio::sync::Notify,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
 impl Repository for Preview {
-    fn read(&self, _: Request) -> Frame {
-        unreachable!()
+    fn read(&self, request: Request) -> Frame {
+        assert!(matches!(request, Request::GitStatus));
+        self.reading.notify_one();
+        self.release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(8))
+            .unwrap();
+        Frame::Error {
+            code: "cancelled".into(),
+        }
     }
     fn image(&self, id: &str, edge: u32) -> Option<Vec<u8>> {
         (id == "test" && edge == 480).then(|| vec![42; 12 * 1024 * 1024])
     }
-    fn cancel(&self) {}
+    fn cancel(&self) {
+        self.cancelled.notify_one();
+    }
 }
 
 #[tokio::test]
@@ -35,7 +50,14 @@ async fn scenario() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let (bridge, key, mut queue) = Bridge::open(|| {}).unwrap();
-    bridge.repository(|_| std::sync::Arc::new(Preview));
+    let (release, blocked) = std::sync::mpsc::channel();
+    let preview = std::sync::Arc::new(Preview {
+        reading: Default::default(),
+        cancelled: Default::default(),
+        release: std::sync::Mutex::new(blocked),
+    });
+    let repo = preview.clone();
+    bridge.repository(move |_| repo.clone());
     let mut session = Session::new(bridge.epoch(), "s".into(), "repo".into());
     session.allow_control(true);
     let server = tokio::spawn(bridge.clone().serve(listener));
@@ -113,13 +135,52 @@ async fn scenario() {
         assert!(first.len() + tail.len() < 12 * 1024 * 1024);
     });
     started.await.unwrap();
-    let body = serde_json::json!({"type":"turn.cancel","epoch":bridge.epoch(),"session":"s","turn":"t1","id":"q"});
+    // Hold a repository read and a preview download open on the same device.
+    // An ACP stop must still reach the main thread and receive a queued ack.
+    socket
+        .send(Message::text(r#"{"type":"git.status"}"#))
+        .await
+        .unwrap();
+    preview.reading.notified().await;
+    let stop = serde_json::json!({"type":"turn.cancel","epoch":bridge.epoch(),"session":"s","turn":"t1","id":"stop"});
+    socket.send(Message::text(stop.to_string())).await.unwrap();
+    let cmd = queue.recv().await.unwrap();
+    bridge.process(cmd, &mut session, |action| {
+        matches!(action, winc_bridge::session::Action::Cancel)
+    });
+    let mut ack = false;
+    let mut stopping = false;
+    for _ in 0..2 {
+        let text = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        match serde_json::from_str::<Frame>(&text).unwrap() {
+            Frame::Ack {
+                id,
+                status: Status::Queued,
+                ..
+            } if id == "stop" => ack = true,
+            Frame::Turn {
+                state: State::Stopping,
+                ..
+            } => stopping = true,
+            _ => panic!("unexpected frame while stopping"),
+        }
+    }
+    assert!(ack && stopping);
+    session.transition("t1", State::Idle);
+    session.start("next", winc_protocol::Source::Desktop);
+    for _ in 0..3 {
+        assert!(matches!(socket.next().await, Some(Ok(Message::Text(_)))));
+    }
+    let body = serde_json::json!({"type":"turn.cancel","epoch":bridge.epoch(),"session":"s","turn":"t2","id":"q"});
     socket.send(Message::text(body.to_string())).await.unwrap();
     let cmd = queue.recv().await.unwrap();
     bridge.revoke(&device);
+    preview.cancelled.notified().await;
+    release.send(()).unwrap();
     resume.send(()).unwrap();
     download.await.unwrap();
     bridge.process(cmd, &mut session, |_| panic!("revoked command executed"));
+    assert_eq!(session.current(), (Some("t2"), &State::Running));
     assert!(!matches!(socket.next().await, Some(Ok(Message::Text(_)))));
     assert!(connect_async(request()).await.is_err());
     server.abort();

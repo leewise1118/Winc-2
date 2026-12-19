@@ -31,7 +31,7 @@ try {
             $client = (Get-Content -Raw -Encoding UTF8 "$Mobile/crates/winc-protocol/$file").Replace("`r`n","`n")
             if ($server -cne $client) { throw "Protocol mismatch in $file" }
         }
-        & "$PSScriptRoot/test-mobile.ps1" -Mobile $Mobile
+        & "$PSScriptRoot/test-mobile.ps1" -Mobile $Mobile -Panel
     }
     Invoke-BridgeCargo @('build','-p','winc','--config','profile.dev.package.winc-app.incremental=false')
     Get-FileHash "$root/target/debug/winc.exe"

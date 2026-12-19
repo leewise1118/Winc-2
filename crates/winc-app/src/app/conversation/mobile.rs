@@ -21,6 +21,54 @@ pub(super) struct Sharing {
     devices: BTreeMap<String, String>,
     status: Service,
 }
+
+#[test]
+#[ignore = "run winc-bridge/build.ps1 with -Mobile to supply the isolated ACP fixture"]
+fn panel_draft_and_permission() {
+    use std::time::{Duration, Instant};
+    fn receive_until(c: &mut Conversation, done: impl Fn(&Conversation) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !done(c) {
+            assert!(Instant::now() < deadline, "ACP fixture deadline exceeded");
+            for event in c.client.as_ref().unwrap().drain() {
+                c.receive(event);
+                assert!(!c.failed, "ACP fixture failed");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let mut cmd = std::process::Command::new(std::env::var_os("WINC_PANEL_FIXTURE").unwrap());
+    cmd.args(["--fixture", "--permissions"]);
+    let mut c = Conversation::default();
+    c.client = Some(AsyncClient::start(cmd, temp.path().into(), || {}));
+    receive_until(&mut c, |c| c.session.is_some());
+    c.input.set_text("电脑草稿保留");
+    c.input.set_caret("电脑".len(), false);
+    c.input.set_caret("电脑草稿".len(), true);
+    c.chips.push(Chip {
+        path: temp.path().join("local-only"),
+        range: Some(1..3),
+    });
+    c.extra.push("desktop only".into());
+    let text = "检查失败用例";
+    assert!(c.submit_blocks(vec![text.into()], text, true));
+    assert!(!c.submit_blocks(vec!["second".into()], "second", true));
+    assert!(c.busy && !c.stopping);
+    receive_until(&mut c, |c| c.pending.contains_key("70"));
+    assert_eq!(c.messages[0], (true, format!("手机 · {text}")));
+    assert_eq!(c.messages[1], (false, "正在检查".into()));
+    c.choose("70", 0);
+    receive_until(&mut c, |c| c.pending.contains_key("71"));
+    c.stop();
+    assert!(c.busy && c.stopping && c.pending.is_empty());
+    receive_until(&mut c, |c| !c.busy);
+    assert_eq!(c.status, "cancelled");
+    assert_eq!(c.input.text(), "电脑草稿保留");
+    assert_eq!(c.input.selected_text(), "草稿");
+    assert_eq!(c.chips[0].range, Some(1..3));
+    assert_eq!(c.extra, ["desktop only"]);
+}
 impl Conversation {
     pub(super) fn submit_blocks(&mut self, blocks: Vec<String>, text: &str, mobile: bool) -> bool {
         if self.busy

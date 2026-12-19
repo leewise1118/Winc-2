@@ -462,6 +462,97 @@ fn pages(old: &[u8], new: &[u8]) -> Result<Vec<Vec<Line>>> {
     Ok(pages)
 }
 #[test]
+fn conflict_and_preview_versions() {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let git = |args: &[&str], input: &[u8]| {
+        let mut child = Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"], b"");
+    let png = |width| {
+        let mut data = vec![];
+        let mut encoder = png::Encoder::new(&mut data, width, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![255; width as usize * 4])
+            .unwrap();
+        writer.finish().unwrap();
+        data
+    };
+    let file = root.join("photo.png");
+    fs::write(&file, png(2)).unwrap();
+    git(&["add", "photo.png"], b"");
+    fs::write(&file, png(3)).unwrap();
+    fs::write(root.join("private.png"), png(4)).unwrap();
+    let mut stages = String::new();
+    for stage in 1..=3 {
+        let hash = git(&["hash-object", "-w", "--stdin"], &[stage]);
+        stages.push_str(&format!("100644 {hash} {stage}\tconflict.png\n"));
+    }
+    git(&["update-index", "--index-info"], stages.as_bytes());
+    let reader = open(root.into());
+    let status = reader.read(Request::GitStatus);
+    let Frame::GitStatus { files, version, .. } = status else {
+        panic!("{status:?}")
+    };
+    assert_eq!(files.len(), 4, "{files:?}");
+    for item in &files {
+        match item.name.as_str() {
+            "conflict.png" => {
+                assert!(item.image.is_none());
+                assert!(reader.image(&item.id, 480).is_none());
+                let diff = reader.read(Request::Diff {
+                    id: item.id.clone(),
+                    version: version.clone(),
+                    group: item.group.clone(),
+                    page: 0,
+                });
+                assert!(matches!(diff,Frame::Error{code} if code=="conflict"));
+            }
+            "private.png" => {
+                assert_eq!(item.group, Group::Untracked);
+                assert!(item.image.is_none() && reader.image(&item.id, 480).is_none());
+            }
+            "photo.png" => {
+                let id = item.image.as_deref().unwrap();
+                assert!(open(root.into()).image(id, 480).is_none());
+                let preview = reader.image(id, 480).expect("authorized preview");
+                let pixels = winc_preview::image::decode_bytes(&preview).unwrap();
+                assert_eq!(
+                    pixels.width,
+                    if item.group == Group::Staged { 2 } else { 3 }
+                );
+            }
+            _ => panic!("unexpected resource"),
+        }
+    }
+    fs::write(&file, b"modified").unwrap();
+    for item in files {
+        assert!(reader.image(&item.id, 480).is_none());
+    }
+}
+
+#[test]
 fn repository_groups_and_expiry() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
