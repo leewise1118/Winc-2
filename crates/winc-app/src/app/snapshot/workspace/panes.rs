@@ -63,6 +63,49 @@ fn a_stale_selection_stays_within_its_pane() {
 }
 
 #[test]
+fn agent_panel_ime_survives_split_and_docking() {
+    use winit::event::Ime;
+
+    let dir = sample_folder("agent-ime");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::AttachAgentContext);
+    app.conversation.expanded = false;
+    app.conversation.failed = false;
+    app.conversation.status = "LocalMock".into();
+    app.conversation.messages.extend([
+        (true, "解释这段代码".into()),
+        (
+            false,
+            "程序会打印 **hello**。\n\n```rust\nfn main() { println!(\"hello\"); }\n```".into(),
+        ),
+    ]);
+    paint(&mut app);
+    let (_, input, _) = app.agent_parts(false);
+    click(&mut app, (input.x + 12., input.y + 12.));
+    app.on_ime(Ime::Preedit("nihao".into(), Some((5, 5))));
+    assert!(app.conversation.input.text().is_empty());
+    assert_eq!(app.ime.field_preedit, "nihao");
+    app.on_ime(Ime::Commit("你好".into()));
+    assert_eq!(app.conversation.input.text(), "你好");
+    shoot_if_asked(&mut app, "agent-sidebar");
+    app.run_action(Action::AgentToEditor);
+    paint(&mut app);
+    app.on_ime(Ime::Commit("，世界".into()));
+    assert_eq!(app.conversation.input.text(), "你好，世界");
+    app.run_action(Action::SplitAgent);
+    shoot_if_asked(&mut app, "agent-split");
+    assert!(app.editor.panes.is_split());
+    assert!(app.agent_focused());
+    assert_eq!(app.conversation.transcript.copies.len(), 1);
+    app.run_action(Action::DockAgent);
+    shoot_if_asked(&mut app, "agent-redocked");
+    assert_eq!(app.conversation.input.text(), "你好，世界");
+    assert_eq!(app.conversation.chips.len(), 1);
+    assert_eq!(app.conversation.messages.len(), 2);
+    assert!(!app.editor.active().unwrap().is_dirty());
+}
+
+#[test]
 fn agent_panel_preserves_draft_and_renders_code_after_moving() {
     let dir = sample_folder("agent-conversation");
     let mut app = app_with(&dir.join("short.rs"), false);
