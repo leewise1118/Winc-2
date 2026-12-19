@@ -19,7 +19,21 @@ use winc_protocol::{Credentials, Frame, Pair, Request};
 
 type Subscription = (Vec<Frame>, broadcast::Receiver<Frame>);
 type Reply = oneshot::Sender<Option<Credentials>>;
+pub trait Repository: Send + Sync {
+    fn read(&self, request: Request) -> Frame;
+    fn image(&self, id: &str, edge: u32) -> Option<Vec<u8>>;
+    fn cancel(&self);
+}
+type OpenRepo = Arc<dyn Fn(&str) -> Arc<dyn Repository> + Send + Sync>;
+struct Lease(Arc<dyn Repository>);
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.0.cancel()
+    }
+}
 struct Access {
+    readers: std::collections::HashMap<String, std::sync::Weak<dyn Repository>>,
+    repo: Option<OpenRepo>,
     share: Share,
     waiting: Option<Reply>,
     devices: std::collections::HashMap<String, watch::Sender<()>>,
@@ -48,6 +62,8 @@ impl Bridge {
         Ok((
             Self {
                 access: Arc::new(Mutex::new(Access {
+                    readers: Default::default(),
+                    repo: None,
                     share,
                     waiting: None,
                     devices: Default::default(),
@@ -61,6 +77,9 @@ impl Bridge {
     }
     pub fn epoch(&self) -> String {
         self.access.lock().unwrap().share.epoch.clone()
+    }
+    pub fn repository(&self, f: impl Fn(&str) -> Arc<dyn Repository> + Send + Sync + 'static) {
+        self.access.lock().unwrap().repo = Some(Arc::new(f));
     }
     pub fn pending(&self) -> Option<(String, String)> {
         self.access
@@ -95,6 +114,7 @@ impl Bridge {
         let mut a = self.access.lock().unwrap();
         a.share.revoke(id);
         a.devices.remove(id);
+        a.readers.remove(id);
     }
     pub fn close(&self) {
         let mut a = self.access.lock().unwrap();
@@ -103,6 +123,7 @@ impl Bridge {
         a.waiting = None;
         a.share.devices.clear();
         a.devices.clear();
+        a.readers.clear();
     }
     pub fn process(
         &self,
@@ -133,6 +154,7 @@ impl Bridge {
         }
         let router = Router::new()
             .route("/v1/probe", get(probe))
+            .route("/v1/images/{id}", get(image))
             .route("/v1/pair", post(pair))
             .route("/v1/session", get(socket))
             .layer(DefaultBodyLimit::max(1024))
@@ -150,6 +172,74 @@ impl Bridge {
         (self.wake)();
         Some(())
     }
+}
+async fn image(
+    State(b): State<Bridge>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Result<Response, StatusCode> {
+    use axum::response::IntoResponse;
+    static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    if headers.contains_key(header::ORIGIN) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let (reader, mut revoked) = {
+        let a = b.access.lock().unwrap();
+        let device = a
+            .share
+            .authenticate(token)
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let reader = a
+            .readers
+            .get(device)
+            .and_then(std::sync::Weak::upgrade)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        (
+            reader,
+            a.devices
+                .get(device)
+                .ok_or(StatusCode::UNAUTHORIZED)?
+                .subscribe(),
+        )
+    };
+    let edge = match query.as_deref() {
+        None | Some("size=480") => 480,
+        Some("size=1600") => 1600,
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+    let permit = LIMIT
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let work = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        reader.image(&id, edge)
+    });
+    let bytes = tokio::select! {biased;
+        _=revoked.changed()=>return Err(StatusCode::UNAUTHORIZED),
+        result=work=>result.ok().flatten().ok_or(StatusCode::NOT_FOUND)?,
+    };
+    let mut chunks = bytes.into_iter();
+    let stream = futures_util::stream::poll_fn(move |_| {
+        if revoked.has_changed().is_err() {
+            return std::task::Poll::Ready(None);
+        }
+        let chunk = chunks.by_ref().take(16384).collect::<Vec<_>>();
+        std::task::Poll::Ready((!chunk.is_empty()).then_some(Ok::<_, std::io::Error>(chunk)))
+    });
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        axum::body::Body::from_stream(stream),
+    )
+        .into_response())
 }
 async fn probe(
     State(b): State<Bridge>,
@@ -251,12 +341,44 @@ async fn run(mut ws: WebSocket, b: Bridge, id: String) -> Option<()> {
     for frame in frames {
         send(&mut ws, frame).await?
     }
+    let repo = b
+        .access
+        .lock()
+        .unwrap()
+        .repo
+        .clone()
+        .map(|open| Lease(open(&id)));
+    if let Some(repo) = &repo {
+        let mut a = b.access.lock().unwrap();
+        if !a.share.active(&id) {
+            return None;
+        }
+        a.readers.insert(id.clone(), Arc::downgrade(&repo.0));
+    }
+    let (results, mut replies) = mpsc::channel(2);
+    let mut reading = false;
     loop {
         let frame = tokio::select! {
+            result=replies.recv()=>{reading=false;result?},
             event=live.recv()=>event.ok()?,
             request=read(&mut ws)=>{
+                let request=request?;
+                if matches!(request,Request::GitStatus|Request::GitLog{..}|Request::Diff{..}) &&
+                    let Some(repo)=&repo {
+                    if reading{
+                        send(&mut ws,Frame::Error{code:"git_busy".into()}).await?;
+                        continue
+                    }
+                    reading=true;
+                    let reader=repo.0.clone();
+                    let results=results.clone();
+                    tokio::task::spawn_blocking(move||{
+                        let _=results.blocking_send(reader.read(request));
+                    });
+                    continue
+                }
                 let (tx,rx)=oneshot::channel();
-                b.enqueue(&id,request?,Answer::Request(tx))?;
+                b.enqueue(&id,request,Answer::Request(tx))?;
                 rx.await.ok()?
             }
         };

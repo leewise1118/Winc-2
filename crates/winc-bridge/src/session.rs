@@ -19,6 +19,7 @@ pub struct Session {
     state: State,
     turn: Option<String>,
     messages: Vec<Message>,
+    pending: Option<(String, String, String)>,
     log: VecDeque<(usize, Frame)>,
     bytes: usize,
     results: HashMap<(String, String), (Hash, Frame)>,
@@ -37,6 +38,7 @@ impl Session {
             state: State::Idle,
             turn: None,
             messages: vec![],
+            pending: None,
             log: VecDeque::new(),
             bytes: 0,
             results: HashMap::new(),
@@ -96,12 +98,38 @@ impl Session {
         let _ = self.events.send(frame);
     }
     pub fn upsert(&mut self, message: Message) {
+        self.flush();
         if let Some(m) = self.messages.iter_mut().find(|m| m.id == message.id) {
             *m = message.clone()
         } else {
             self.messages.push(message.clone())
         }
         self.publish(|seq| Frame::Upsert { seq, message });
+    }
+    /// Returns true when the event loop needs to arrange a new flush.
+    pub(crate) fn buffer(&mut self, row: usize, text: &str) -> bool {
+        let Some(turn) = self.turn.as_ref() else {
+            return false;
+        };
+        if text.is_empty() {
+            return false;
+        }
+        let id = format!("{turn}-m{row}");
+        if let Some((_, key, body)) = &mut self.pending
+            && *key == id
+            && body.len() + text.len() <= 64 * 1024
+        {
+            body.push_str(text);
+            return false;
+        }
+        self.flush();
+        self.pending = Some((self.turn.clone().unwrap(), id, text.into()));
+        true
+    }
+    pub(crate) fn flush(&mut self) {
+        if let Some((turn, id, body)) = self.pending.take() {
+            self.append(&turn, &id, &body);
+        }
     }
     pub fn append(&mut self, turn: &str, id: &str, text: &str) {
         if self.turn.as_deref() != Some(turn) || text.is_empty() {
@@ -130,6 +158,7 @@ impl Session {
         });
     }
     pub fn transition(&mut self, turn: &str, state: State) {
+        self.flush();
         if self.turn.as_deref() != Some(turn) {
             return;
         }
@@ -146,6 +175,7 @@ impl Session {
         });
     }
     pub fn start(&mut self, text: &str, source: Source) -> String {
+        self.flush();
         self.revision += 1;
         let turn = format!("t{}", self.revision);
         self.turn = Some(turn.clone());
@@ -260,4 +290,29 @@ impl Session {
         self.results.insert(key, (hash, result.clone()));
         result
     }
+}
+
+#[test]
+fn coalesce_until_row_change_or_completion() {
+    let mut session = Session::new("e".into(), "s".into(), "w".into());
+    let turn = session.start("hello", Source::Mobile);
+    let mut rx = session.events.subscribe();
+    assert!(session.buffer(1, "你"));
+    assert!(!session.buffer(1, "好"));
+    assert!(rx.is_empty());
+    assert!(session.buffer(2, "！"));
+    session.transition(&turn, State::Idle);
+    assert!(matches!(rx.try_recv(),Ok(Frame::Append{seq:3,text,..}) if text=="你好"));
+    assert!(matches!(rx.try_recv(),Ok(Frame::Append{seq:4,text,..}) if text=="！"));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Frame::Turn {
+            seq: 5,
+            state: State::Idle,
+            ..
+        })
+    ));
+    assert!(!session.buffer(2, "late"));
+    session.flush();
+    assert!(rx.is_empty());
 }

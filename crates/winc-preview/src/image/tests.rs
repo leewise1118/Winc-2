@@ -5,6 +5,34 @@ use std::fs;
 
 use super::*;
 
+#[test]
+fn mobile_preview_bounds() {
+    let mut input = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut input, 1920, 96);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder
+            .add_text_chunk("Comment".into(), "private_marker".into())
+            .unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&vec![255; 1920 * 96 * 4]).unwrap();
+        writer.finish().unwrap();
+    }
+    for edge in [480, 1600] {
+        let result = mobile_preview(&input, edge).unwrap();
+        assert!(!result.windows(14).any(|bytes| bytes == b"private_marker"));
+        let decoded = decode_bytes(&result).unwrap();
+        assert_eq!((decoded.width, decoded.height), (edge, edge / 20));
+    }
+    assert!(mobile_preview(&input, 640).is_err());
+    assert!(mobile_preview(b"GIF89a", 480).is_err());
+    let mut header = vec![];
+    let _ = png::Encoder::new(&mut header, 4001, 4000)
+        .write_header()
+        .unwrap();
+    assert_eq!(mobile_preview(&header, 480).unwrap_err(), "pixels");
+}
+
 /// 把 `bytes` 写入临时目录并用 [`load`] 读取，读取后删除临时文件。
 fn decoded(name: &str, bytes: &[u8]) -> Result<Picture, String> {
     let dir =

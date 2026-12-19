@@ -113,6 +113,7 @@ pub struct Desktop {
     pub bridge: Bridge,
     pub session: Session,
     rx: mpsc::Receiver<Command>,
+    timer: mpsc::Sender<()>,
     state: Arc<Mutex<Service>>,
     shutdown: Option<oneshot::Sender<()>>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -129,6 +130,7 @@ impl Desktop {
         let session = Session::new(bridge.epoch(), id, workspace);
         let state = Arc::new(Mutex::new(Service::Checking));
         let (tx, stop) = oneshot::channel();
+        let (timer, mut ticks) = mpsc::channel(1);
         let status = state.clone();
         let server = bridge.clone();
         let notify = wake.clone();
@@ -169,7 +171,13 @@ impl Desktop {
                                 }
                             }
                         };
-                        tokio::select! {_=stop=>{},_=server.clone().serve(listener)=>{},_=check=>{}}
+                        let flush = async {
+                            while ticks.recv().await.is_some() {
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                                notify();
+                            }
+                        };
+                        tokio::select! {_=stop=>{},_=server.clone().serve(listener)=>{},_=check=>{},_=flush=>{}}
                     });
                 }
                 server.close();
@@ -181,6 +189,7 @@ impl Desktop {
             bridge,
             session,
             rx,
+            timer,
             state,
             shutdown: Some(tx),
             wake,
@@ -189,7 +198,13 @@ impl Desktop {
     pub fn status(&self) -> Service {
         self.state.lock().unwrap().clone()
     }
+    pub fn delta(&mut self, row: usize, text: &str) {
+        if self.session.buffer(row, text) {
+            let _ = self.timer.try_send(());
+        }
+    }
     pub fn drain(&mut self, mut dispatch: impl FnMut(Action<'_>) -> bool) {
+        self.session.flush();
         for _ in 0..16 {
             let Ok(cmd) = self.rx.try_recv() else { return };
             self.bridge.process(cmd, &mut self.session, &mut dispatch);

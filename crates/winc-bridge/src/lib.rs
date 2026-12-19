@@ -19,6 +19,9 @@ fn secret() -> Result<String, getrandom::Error> {
     getrandom::fill(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
+pub fn resource_id() -> Result<String, getrandom::Error> {
+    secret()
+}
 
 pub struct Share {
     pub epoch: String,

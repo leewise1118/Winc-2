@@ -1,4 +1,5 @@
 use super::*;
+mod repository;
 use winc_bridge::{
     desktop::{Desktop, Service},
     session::Action,
@@ -61,7 +62,9 @@ impl Conversation {
         self.with_turn(|s, turn| s.transition(turn, state));
     }
     pub(super) fn mobile_delta(&mut self, row: usize, text: &str) {
-        self.with_turn(|s, turn| s.append(turn, &format!("{turn}-m{row}"), text));
+        if let Some(m) = &mut self.mobile {
+            m.service.delta(row, text);
+        }
     }
     pub(super) fn mobile_summary(&mut self, row: usize, role: Role, text: &str) {
         self.with_turn(|s, turn| {
@@ -165,6 +168,9 @@ impl App {
                     return;
                 };
                 service.session.allow_control(control);
+                service
+                    .bridge
+                    .repository(move |_| repository::open(root.clone()));
                 c.mobile = Some(Sharing {
                     service,
                     id,
@@ -221,14 +227,19 @@ impl App {
         } else {
             let refresh = status != m.status || m.service.bridge.pending().is_some();
             m.status = status;
+            let mut cancelled = Vec::new();
             m.service.drain(|action| match action {
                 Action::Send(text) => c.submit_blocks(vec![text.into()], text, true),
                 Action::Cancel => {
+                    cancelled.extend(c.pending.values().map(|p| p.row));
                     c.stop();
                     c.stopping
                 }
             });
             c.mobile = Some(m);
+            for row in cancelled {
+                c.mobile_permission(row, false);
+            }
             if refresh {
                 c.mobile_menu()
             }
