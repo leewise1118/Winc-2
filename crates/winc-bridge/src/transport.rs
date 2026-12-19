@@ -132,6 +132,7 @@ impl Bridge {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         let router = Router::new()
+            .route("/v1/probe", get(probe))
             .route("/v1/pair", post(pair))
             .route("/v1/session", get(socket))
             .layer(DefaultBodyLimit::max(1024))
@@ -149,6 +150,18 @@ impl Bridge {
         (self.wake)();
         Some(())
     }
+}
+async fn probe(
+    State(b): State<Bridge>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, StatusCode> {
+    if headers.contains_key(header::ORIGIN)
+        || headers.get("x-winc-probe").and_then(|v| v.to_str().ok()) != Some(b.epoch().as_str())
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(ws.on_upgrade(|_| async {}))
 }
 async fn pair(
     State(b): State<Bridge>,

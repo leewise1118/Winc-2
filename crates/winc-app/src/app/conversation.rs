@@ -1,6 +1,7 @@
 use super::*;
 pub(crate) mod controls;
 mod history;
+mod mobile;
 mod review;
 pub(crate) use controls::Choice;
 use std::collections::BTreeMap;
@@ -34,6 +35,7 @@ impl Tool {
 
 #[derive(Default)]
 pub(crate) struct Conversation {
+    mobile: Option<mobile::Sharing>,
     pub(crate) input: TextField,
     pub(crate) chips: Vec<Chip>,
     pub(crate) extra: Vec<String>,
@@ -146,6 +148,7 @@ impl Conversation {
             .1
             .push_str(&format!(" · {}", choice.map_or("cancelled", |v| &v.0)));
         self.transcript.blocks.truncate(p.row);
+        self.mobile_permission(p.row, false);
         self.buttons.clear();
     }
     fn cancel_permissions(&mut self) {
@@ -159,10 +162,14 @@ impl Conversation {
             && !self.stopping
             && let Some(client) = &self.client
         {
-            self.stopping = true;
-            self.status = client
-                .cancel()
-                .map_or_else(|e| e.to_string(), |()| "Stopping…".into());
+            match client.cancel() {
+                Ok(()) => {
+                    self.stopping = true;
+                    self.status = "Stopping…".into();
+                    self.mobile_state(winc_protocol::State::Stopping);
+                }
+                Err(e) => self.status = e.to_string(),
+            }
         }
     }
     fn incoming(&mut self, line: &str) {
@@ -201,6 +208,7 @@ impl Conversation {
                     .push((false, format!("**Permission** · {title}")));
                 let cancel = self.stopping || !self.busy || choices.is_empty();
                 self.pending.insert(id.clone(), Permission { row, choices });
+                self.mobile_permission(row, true);
                 if cancel {
                     self.choose(&id, usize::MAX)
                 }
@@ -296,6 +304,13 @@ impl Conversation {
                 }
                 self.messages[t.row].1 = t.body();
                 self.transcript.blocks.truncate(t.row);
+                let row = t.row;
+                let summary = match t.status.as_str() {
+                    "completed" => "工具调用完成",
+                    "failed" => "工具调用失败",
+                    _ => "正在调用工具",
+                };
+                self.mobile_summary(row, winc_protocol::Role::Tool, summary);
             }
             _ => {
                 if let (Some(id), Some(client)) = (msg.get("id"), &self.client) {
@@ -320,6 +335,7 @@ impl Conversation {
                 }
             }
             Event::Connected { session_id } => {
+                self.mobile = None;
                 if self.controls.readonly && self.resume.as_ref() != Some(&session_id) {
                     self.status = "Cannot resume · Read-only · + New".into();
                     self.client = None;
@@ -338,6 +354,11 @@ impl Conversation {
             Event::TextDelta { session_id, text }
                 if self.busy && self.session.as_ref() == Some(&session_id) =>
             {
+                let row = self
+                    .messages
+                    .len()
+                    .saturating_sub(usize::from(self.streaming));
+                self.mobile_delta(row, &text);
                 if self.streaming
                     && let Some((false, last)) = self.messages.last_mut()
                 {
@@ -356,16 +377,19 @@ impl Conversation {
                 self.streaming = false;
                 self.thought = None;
                 self.status = stop_reason;
+                self.mobile_state(winc_protocol::State::Idle);
                 self.archive();
             }
             Event::Error { message, stderr } => {
                 self.cancel_permissions();
+                self.mobile_state(winc_protocol::State::Failed);
                 self.status = message;
                 self.diagnostics = stderr;
                 self.failed = true;
                 self.busy = false;
             }
             Event::Disconnected { stderr } => {
+                self.mobile = None;
                 self.cancel_permissions();
                 self.status = "Disconnected".into();
                 self.diagnostics = stderr;
@@ -582,6 +606,7 @@ impl App {
     }
     pub(in crate::app) fn restart_agent(&mut self, fresh: bool) {
         let c = &mut self.conversation;
+        c.mobile = None;
         c.stop();
         if fresh {
             let profile = c.controls.profile.clone();
@@ -745,6 +770,7 @@ impl App {
             }
             "/clear" if !self.conversation.busy => {
                 let c = &mut self.conversation;
+                c.mobile = None;
                 c.archive();
                 c.archived_prefix.append(&mut c.messages);
                 c.tools.clear();
@@ -767,36 +793,28 @@ impl App {
             }
         };
         let c = &mut self.conversation;
-        let Some(client) = &c.client else { return };
-        if c.busy {
-            c.stop();
-            return;
-        }
-        if c.failed {
-            return;
-        }
-        let text = c.input.text();
-        if c.session.is_none() || text.trim().is_empty() {
-            return;
-        }
-        match client.prompt_blocks(blocks) {
-            Ok(_) => {
-                c.messages.push((true, text.to_owned()));
-                c.chips.clear();
-                c.extra.clear();
-                c.controls.menu.clear();
-                c.input = TextField::multiline();
-                c.busy = true;
-                c.streaming = false;
-                c.stopping = false;
-                c.status = "Generating…".into();
+        let text = c.input.text().to_owned();
+        if c.submit_blocks(blocks, &text, false) {
+            if let Some(m) = &mut c.mobile {
+                m.service
+                    .session
+                    .start(&text, winc_protocol::Source::Desktop);
             }
-            Err(e) => c.status = e.to_string(),
+            c.chips.clear();
+            c.extra.clear();
+            c.controls.menu.clear();
+            c.input = TextField::multiline();
         }
     }
     pub(crate) fn agent_bars(&self) -> Vec<(String, Choice)> {
         let c = &self.conversation;
         let mut bars = Vec::new();
+        if c.mobile.is_some() {
+            bars.push((
+                "手机共享 · 管理或关闭".into(),
+                Choice::Mobile(mobile::Item::Menu),
+            ));
+        }
         if !c.changes.is_empty() {
             bars.push((
                 format!("Review · {} files written to disk", c.changes.len()),

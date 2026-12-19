@@ -160,6 +160,8 @@ pub enum UserEvent {
     Lsp(u64),
     /// ACP Agent 后台线程有事件等待本窗口处理。
     Agent,
+    /// 手机共享队列待处理。
+    Mobile,
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
     /// 终端安装结束后，在原主机重新检查语言服务器。

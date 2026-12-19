@@ -648,6 +648,7 @@ impl App {
             }
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::Agent => self.poll_agent(),
+            UserEvent::Mobile => self.poll_mobile(),
             UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::LspInstallChecked(result) => self.lsp_installed(&result),
             UserEvent::ConfigChecked(id, checked) => self.config_checked(id, checked, false),

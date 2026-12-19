@@ -72,6 +72,7 @@ impl Conversation {
             0
         };
         24. * (steps
+            + usize::from(self.mobile.is_some())
             + usize::from(!self.controls.plan.is_empty())
             + usize::from(!self.changes.is_empty())) as f32
     }

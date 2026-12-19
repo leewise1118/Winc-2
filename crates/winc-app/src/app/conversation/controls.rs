@@ -2,6 +2,7 @@ use super::*;
 use std::path::PathBuf;
 #[derive(Clone)]
 pub(crate) enum Choice {
+    Mobile(super::mobile::Item),
     Profile(String),
     Setting(bool, String),
     Command(String),
@@ -114,6 +115,10 @@ impl Controls {
             return;
         }
         self.menu.push(("History".into(), Choice::History));
+        self.menu.push((
+            "共享到手机".into(),
+            Choice::Mobile(super::mobile::Item::Menu),
+        ));
         if self.readonly {
             self.menu.push(("Resume session".into(), Choice::Resume))
         }
@@ -155,6 +160,7 @@ impl App {
         c.controls.menu.clear();
         c.controls.page = 0;
         match item {
+            Choice::Mobile(item) => self.mobile_choice(item),
             Choice::Profile(name) => {
                 if c.controls.profile.as_ref() != Some(&name) {
                     c.archive();

@@ -13,6 +13,8 @@ winc-emoji.workspace = true
 winc-backend.workspace = true
 winc-config.workspace = true
 winc-acp.workspace = true
+winc-bridge = { path = "../winc-bridge" }
+winc-protocol = { path = "../winc-protocol" }
 winc-core.workspace = true
 winc-syntax.workspace = true
 cpui-render.workspace = true
