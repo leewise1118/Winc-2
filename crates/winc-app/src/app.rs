@@ -5,6 +5,7 @@
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
 pub(crate) mod animation;
+pub(crate) mod conversation;
 pub(crate) mod diff;
 pub(crate) mod editor;
 mod fields;
@@ -157,6 +158,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 pub enum UserEvent {
     /// 语言服务器有事件等待本窗口处理。
     Lsp(u64),
+    /// ACP Agent 后台线程有事件等待本窗口处理。
+    Agent,
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
     /// 终端安装结束后，在原主机重新检查语言服务器。
@@ -973,6 +976,7 @@ pub struct App {
     pub key_path: status::breadcrumb::KeyPath,
     /// 侧栏及其中的面板：文件树、搜索、大纲，以及文件树中的重命名和拖入。
     pub(crate) panels: workspace::Panels,
+    pub(crate) conversation: conversation::Conversation,
     /// 滚动的状态：滚轮与触控板的输入、平滑滚动的过渡、惯性滚动和滚动条的显示。
     pub(crate) scroll: scroll::ScrollState,
 

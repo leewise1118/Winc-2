@@ -22,6 +22,16 @@ impl App {
 
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
+        let t = &mut self.conversation.transcript;
+        if t.drag
+            && let Some(at) = t.at(x, y)
+            && let Some(pair) = &mut t.selection
+        {
+            pair.1 = at;
+            self.pointer.mouse = (x, y);
+            self.request_redraw();
+            return;
+        }
         let moved = self.pointer.mouse != (x, y);
         if self.drag_color_picker(x, y) {
             self.pointer.mouse = (x, y);
@@ -247,12 +257,16 @@ impl App {
                 }
                 let other = if right {
                     if self.layout.sidebar.w > 0.0 {
-                        self.layout.sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                        self.layout.sidebar.w
+                            + crate::theme::ISLAND_MARGIN
+                            + crate::theme::ISLAND_GAP / 2.0
                     } else {
                         0.0
                     }
                 } else if self.layout.right_sidebar.w > 0.0 {
-                    self.layout.right_sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                    self.layout.right_sidebar.w
+                        + crate::theme::ISLAND_MARGIN
+                        + crate::theme::ISLAND_GAP / 2.0
                 } else {
                     0.0
                 };

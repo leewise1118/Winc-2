@@ -21,6 +21,9 @@ impl App {
             if self.editor.active().is_some_and(|doc| doc.id == id))
     }
 
+    pub(in crate::app) fn focus_agent_context_tab(&mut self) -> bool {
+        self.focus_agent_tab()
+    }
     fn focus_agent_tab(&mut self) -> bool {
         let Location::Editor(id) = self.panels.sidebar.agent else {
             return false;
@@ -44,6 +47,7 @@ impl App {
     pub(in crate::app) fn toggle_agent(&mut self) {
         let right = self.sidebar_view_on_right(SidebarView::Agent);
         if self.agent_in_editor() && self.focus == Focus::Editor {
+            self.conversation.stop();
             self.park_agent();
             if let Location::Docked(doc) = std::mem::take(&mut self.panels.sidebar.agent) {
                 self.panels.sidebar.agent = Location::CollapsedTab(doc);
@@ -62,6 +66,7 @@ impl App {
     }
 
     pub(in crate::app) fn show_agent(&mut self) {
+        self.start_agent(false);
         self.park_agent();
         self.set_sidebar_view(SidebarView::Agent);
         self.set_sidebar_side(self.sidebar_view_on_right(SidebarView::Agent), true);
@@ -108,7 +113,16 @@ impl App {
     }
 
     pub(in crate::app) fn click_agent(&mut self, editor: bool, x: f32, y: f32) {
-        let (_, move_button, split) = self.agent_header(editor);
+        let (row, move_button, split) = self.agent_header(editor);
+        if row.contains(x, y) && x >= row.x + 66. && x < row.x + 110. && x < row.right() - 64. {
+            self.restart_agent(true);
+            return;
+        }
+        if row.contains(x, y) && x >= row.x + 110. && x < row.right() - 64. {
+            self.conversation.controls.toggle();
+            self.request_redraw();
+            return;
+        }
         if move_button.contains(x, y) {
             if editor {
                 self.show_agent();
@@ -119,10 +133,84 @@ impl App {
             self.split_agent();
         } else {
             self.set_focus(if editor { Focus::Editor } else { Focus::Agent });
+            let (log, input, send) = self.agent_parts(editor);
+            if log.contains(x, y) && !self.conversation.controls.menu.is_empty() {
+                let n = self.conversation.controls.page + ((y - log.y) / 26.) as usize;
+                if let Some((_, choice)) = self.conversation.controls.menu.get(n).cloned() {
+                    self.agent_choice(choice)
+                } else {
+                    self.conversation.controls.menu.clear()
+                }
+                self.request_redraw();
+                return;
+            }
+            if y >= log.y + log.h && y < input.y {
+                let index = ((y - log.y - log.h) / 24.) as usize;
+                if index < self.conversation.chips.len() {
+                    self.conversation.chips.remove(index);
+                    self.request_redraw();
+                    return;
+                }
+                let index = index - self.conversation.chips.len();
+                if index < self.conversation.extra.len() {
+                    self.conversation.extra.remove(index);
+                    self.request_redraw();
+                    return;
+                }
+                if let Some((_, choice)) = self
+                    .agent_bars()
+                    .get(index - self.conversation.extra.len())
+                    .cloned()
+                {
+                    self.agent_choice(choice);
+                    return;
+                }
+            }
+            if self.conversation.failed && y >= send.y && x < send.x {
+                self.conversation.expanded = !self.conversation.expanded;
+                self.request_redraw();
+                return;
+            }
+            if let Some((_, id, index)) = self
+                .conversation
+                .buttons
+                .iter()
+                .find(|(r, _, _)| r.contains(x, y))
+                .cloned()
+            {
+                self.agent_link(&id, index);
+                self.request_redraw();
+                return;
+            }
+            let t = &mut self.conversation.transcript;
+            t.selection = None;
+            if log.contains(x, y) {
+                if let Some((_, text)) = t.copies.iter().find(|(r, _)| r.contains(x, y)) {
+                    let text = text.clone();
+                    self.set_clipboard(text, false);
+                } else if let Some(at) = t.at(x, y) {
+                    if self.agent_text_link(at) {
+                        return;
+                    }
+                    let t = &mut self.conversation.transcript;
+                    t.selection = Some((at, at));
+                    t.drag = true;
+                }
+            } else if send.contains(x, y) {
+                if self.conversation.approval.is_some() {
+                    self.start_agent(true)
+                } else if self.conversation.failed {
+                    self.restart_agent(false)
+                } else {
+                    self.agent_submit()
+                }
+            }
+            self.request_redraw();
         }
     }
 
     pub(in crate::app) fn agent_to_editor(&mut self) {
+        self.start_agent(false);
         if self.focus_agent_tab() {
             return;
         }

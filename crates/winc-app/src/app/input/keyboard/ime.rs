@@ -30,7 +30,7 @@ impl App {
             // 组字文字只属于焦点所在的一处，另一处的清空。
             Ime::Preedit(text, cursor) => {
                 self.ime.preedit_cursor = cursor.map(|(_, end)| end);
-                if self.focus.is_field() {
+                if self.focus.is_field() || self.agent_focused() {
                     self.ime.field_preedit = text;
                     self.ime.preedit.clear();
                 } else {
@@ -53,7 +53,9 @@ impl App {
                 }
                 let focus = self.focus;
                 match focus {
-                    focus if focus.is_field() => self.edit_field(|field| field.insert(&text)),
+                    focus if focus.is_field() || self.agent_focused() => {
+                        self.edit_field(|field| field.insert(&text))
+                    }
                     Focus::Editor if self.diff_edit_text(&text) => {}
                     Focus::Editor => self.insert_typed_text(text),
                     Focus::Terminal => self.terminal_commit(&text),
@@ -96,6 +98,9 @@ impl App {
     /// Vim 模式下只有插入模式可以输入文字：其余模式停用输入法，按键以字符送达。查找对话框处于
     /// 普通模式时同样如此。
     pub(in crate::app) fn takes_text(&self) -> bool {
+        if self.agent_focused() {
+            return true;
+        }
         if self.table_filter_open() {
             return true;
         }

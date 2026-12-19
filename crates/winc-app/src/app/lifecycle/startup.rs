@@ -155,6 +155,7 @@ impl App {
             release_notes: Default::default(),
             wallpaper: Default::default(),
             key_path: Default::default(),
+            conversation: Default::default(),
             panels: crate::app::workspace::Panels {
                 tree: Default::default(),
                 sidebar: workspace::Sidebar {

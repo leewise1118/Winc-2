@@ -48,6 +48,9 @@ impl App {
     /// 左键按在窗口按钮上之后，松开时鼠标仍在同一个按钮上才执行该按钮。
     pub(in crate::app) fn on_mouse_up(&mut self, button: MouseButton) {
         if button == MouseButton::Left {
+            self.conversation.transcript.drag = false;
+        }
+        if button == MouseButton::Left {
             self.release_button();
         }
         if button == MouseButton::Left && self.release_settings_plugin_button() {
@@ -195,6 +198,36 @@ impl App {
     ///
     /// 触控板的手势阶段 `phase` 用于区分两次手势：调整字号与滚动的方向都在手势开始时确定。
     pub(in crate::app) fn on_wheel_event(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
+        let (x, y) = self.pointer.mouse;
+        let editor = self.agent_in_editor();
+        if (editor || self.sidebar_view_shown(crate::layout::SidebarView::Agent))
+            && self.agent_parts(editor).0.contains(x, y)
+            && !self.covered_by_overlay(x, y)
+        {
+            let dy = match delta {
+                MouseScrollDelta::LineDelta(_, v) => v * 45.,
+                MouseScrollDelta::PixelDelta(d) => d.y as f32,
+            };
+            let menu = &mut self.conversation.controls;
+            if !menu.menu.is_empty() {
+                menu.page = if dy > 0. {
+                    menu.page.saturating_sub(1)
+                } else {
+                    (menu.page + 1).min(menu.menu.len() - 1)
+                };
+                self.request_redraw();
+                return;
+            }
+            let t = &mut self.conversation.transcript;
+            let top = (t.top - dy).clamp(0., t.max);
+            t.scroll = (top < t.max).then_some(top);
+            t.top = top;
+            self.request_redraw();
+            return;
+        }
+        if self.layout.editor.contains(x, y) {
+            self.conversation.controls.follow = false;
+        }
         let fresh = self.note_wheel_gesture(delta, phase);
         let (x, y) = self.pointer.mouse;
         // 可以滚动的语言提示卡片在鼠标下：滚动卡片，卡片保持显示。触控板的手势只在开始于卡片上时

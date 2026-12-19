@@ -63,6 +63,25 @@ fn a_stale_selection_stays_within_its_pane() {
 }
 
 #[test]
+fn agent_panel_preserves_draft_and_renders_code_after_moving() {
+    let dir = sample_folder("agent-conversation");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::AttachAgentContext);
+    assert_eq!(app.conversation.chips.len(), 1);
+    app.conversation.input.set_text("draft");
+    app.conversation.expanded = false;
+    app.conversation
+        .messages
+        .push((false, "```rust\nfn main() {}\n```".into()));
+    paint(&mut app);
+    assert_eq!(app.conversation.transcript.copies[0].1, "fn main() {}");
+    app.run_action(Action::AgentToEditor);
+    paint(&mut app);
+    assert_eq!(app.conversation.input.text(), "draft");
+    assert_eq!(app.conversation.chips.len(), 1);
+}
+
+#[test]
 fn agent_panel_moves_one_document_between_sidebar_tab_and_split() {
     let dir = sample_folder("agent-panes");
     let mut app = app_with(&dir.join("short.rs"), false);
@@ -89,21 +108,27 @@ fn agent_panel_moves_one_document_between_sidebar_tab_and_split() {
     }
 }
 
-
 #[test]
 fn agent_panel_header_moves_and_docks_on_the_selected_side() {
     let dir = sample_folder("agent-header");
     let mut app = app_with(&dir.join("short.rs"), false);
     app.run_action(Action::ToggleAgent);
     paint(&mut app);
-    let (tab, _) = app.sidebar_tabs().into_iter().find(|(_, v)| *v == SidebarView::Agent).unwrap();
+    let (tab, _) = app
+        .sidebar_tabs()
+        .into_iter()
+        .find(|(_, v)| *v == SidebarView::Agent)
+        .unwrap();
     app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
     click(&mut app, (tab.x + tab.w / 2.0, tab.y + tab.h / 2.0));
     app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
     paint(&mut app);
     assert_eq!(app.sidebar_active_view(false), Some(SidebarView::Agent));
     let side = app.layout.sidebar;
-    click(&mut app, (side.right() - 48.0, crate::theme::TOP_BAR_END + 16.0));
+    click(
+        &mut app,
+        (side.right() - 48.0, crate::theme::TOP_BAR_END + 16.0),
+    );
     paint(&mut app);
     assert_eq!(app.editor.tab_count(), 2);
     let editor = app.layout.editor;
@@ -128,4 +153,48 @@ fn collapsing_agent_panel_tab_keeps_the_explorer_visible() {
     assert!(!app.sidebar_view_shown(SidebarView::Agent));
     app.run_action(Action::ToggleAgent);
     assert_eq!(app.editor.active().unwrap().id, agent);
+}
+
+#[test]
+fn agent_writes_preserve_accepted_hunks_and_detect_conflicts() {
+    let dir = sample_folder("agent-write");
+    let path = dir.join("short.rs");
+    std::fs::write(&path, "a\nb\nc\n").unwrap();
+    let mut app = app_with(&path, false);
+    app.conversation.session = Some("test".into());
+    app.conversation.busy = true;
+    let write = |app: &mut App, path: &std::path::Path, text: &str| {
+        let path = winc_config::Json::String(path.display().to_string()).compact();
+        let text = winc_config::Json::String(text.into()).compact();
+        assert!(app.agent_write_request(&format!(r#"{{"method":"fs/write_text_file","id":1,"params":{{"sessionId":"test","path":{path},"content":{text}}}}}"#)));
+    };
+    write(&mut app, &path, "A\nb\nc\n");
+    write(&mut app, &path, "A\nb\nC\n");
+    let other = dir.join("new.txt");
+    write(&mut app, &other, "new");
+    assert_eq!(
+        app.conversation.changes.len(),
+        2,
+        "{}",
+        app.conversation.status
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\nb\nC\n");
+    app.review_change(path.clone(), Some(0), Some(true));
+    app.review_change(path.clone(), None, Some(false));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\nb\nc\n");
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        "A\nb\nc\n"
+    );
+    assert_eq!(app.conversation.changes.len(), 1);
+    std::fs::write(&other, "external").unwrap();
+    app.review_change(other.clone(), None, Some(false));
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "external");
+    assert!(app.conversation.changes.contains_key(&other));
 }
