@@ -30,6 +30,11 @@ struct Listing {
     index_path: PathBuf,
     index: Option<(u64, std::time::SystemTime)>,
 }
+impl Listing {
+    fn current(&self, resource: &Resource) -> bool {
+        stamp(&resource.path) == resource.stamp && stamp(&self.index_path) == self.index
+    }
+}
 struct Reader {
     git: OnceLock<Option<Git>>,
     root: PathBuf,
@@ -51,9 +56,7 @@ impl Repository for Reader {
         }
         let list = self.listing.lock().ok()?;
         let resource = list.resources.get(id)?;
-        if !previewable(&resource.path, &resource.group, resource.change)
-            || stamp(&resource.path) != resource.stamp
-            || stamp(&list.index_path) != list.index
+        if !previewable(&resource.path, &resource.group, resource.change) || !list.current(resource)
         {
             return None;
         }
@@ -68,7 +71,8 @@ impl Repository for Reader {
         if self.cancel.is_cancelled() {
             return None;
         }
-        winc_preview::image::mobile_preview(&bytes, edge).ok()
+        let result = winc_preview::image::mobile_preview(&bytes, edge).ok()?;
+        (!self.cancel.is_cancelled() && list.current(resource)).then_some(result)
     }
     fn cancel(&self) {
         self.cancel.cancel()
@@ -140,12 +144,28 @@ impl Reader {
         let mut list = self.listing.lock().map_err(|_| "unavailable")?;
         match req {
             Request::GitStatus => {
-                let status = git
-                    .status(&self.root, &self.cancel)
-                    .map_err(|_| "status_failed")?;
+                // --branch supplies a header even for an unborn branch. Never
+                // report a missing header as a clean working tree.
+                let read_status = || {
+                    if self.cancel.is_cancelled() {
+                        return Err("cancelled");
+                    }
+                    let status = git
+                        .status(&self.root, &self.cancel)
+                        .map_err(|_| "status_failed")?;
+                    status
+                        .head
+                        .is_some()
+                        .then_some(status)
+                        .ok_or("status_incomplete")
+                };
+                let status = read_status().or_else(|_| read_status())?;
+                if status.truncated {
+                    return Err("too_large");
+                }
                 let branch = match status.head {
                     Some(Head::Branch(b) | Head::Detached(b)) => b,
-                    None => String::new(),
+                    None => return Err("status_incomplete"),
                 };
                 let mut files = Vec::new();
                 let index_path = status.git_dir.ok_or("not_repository")?.join("index");
@@ -242,11 +262,7 @@ impl Reader {
                 page,
             } => {
                 let r = list.resources.get(&id).ok_or("expired")?;
-                if list.version != version
-                    || group != r.group
-                    || stamp(&r.path) != r.stamp
-                    || stamp(&list.index_path) != list.index
-                {
+                if list.version != version || group != r.group || !list.current(r) {
                     return Err("expired");
                 }
                 if group == Group::Untracked {
@@ -259,21 +275,27 @@ impl Reader {
                     if page != 0 {
                         return Err("expired");
                     }
-                    let index = git
-                        .index_content(&self.root, &r.path, &self.cancel)
-                        .map_err(|_| "index_failed")?
-                        .unwrap_or_default();
+                    let index = if group == Group::Staged && r.change == Change::Deleted {
+                        vec![]
+                    } else {
+                        git.index_content(&self.root, &r.path, &self.cancel)
+                            .map_err(|_| "index_failed")?
+                            .ok_or("expired")?
+                    };
                     let (old, new) = if group == Group::Staged {
-                        let old = if list.head.is_none() || r.change == Change::Added {
-                            vec![]
-                        } else {
-                            git.head_content(
+                        let old = if let Some(oid) =
+                            list.head.as_deref().filter(|_| r.change != Change::Added)
+                        {
+                            git.content_at(
                                 &self.root,
+                                oid,
                                 r.from.as_ref().unwrap_or(&r.path),
                                 &self.cancel,
                             )
                             .map_err(|_| "head_failed")?
-                            .unwrap_or_default()
+                            .ok_or("expired")?
+                        } else {
+                            vec![]
                         };
                         (old, index)
                     } else {
@@ -287,7 +309,11 @@ impl Reader {
                     if self.cancel.is_cancelled() {
                         return Err("cancelled");
                     }
-                    list.cached = Some((id.clone(), pages(&old, &new)?));
+                    let result = pages(&old, &new)?;
+                    if !list.current(r) {
+                        return Err("expired");
+                    }
+                    list.cached = Some((id.clone(), result));
                 }
                 let pages = &list.cached.as_ref().ok_or("expired")?.1;
                 let lines = pages.get(page as usize).ok_or("invalid_page")?.clone();
@@ -513,14 +539,22 @@ fn repository_groups_and_expiry() {
             }
         );
     }
+    let history = reader.read(Request::GitLog { page: 0 });
     assert!(
-        matches!(reader.read(Request::GitLog{page:0}),Frame::GitLog{commits,..} if commits.len()==1)
+        matches!(&history,Frame::GitLog{commits,..} if commits.len()==1),
+        "{history:?}"
     );
     fs::write(&path, "unexpected change\n").unwrap();
     let file = files.iter().find(|f| f.group == Group::Unstaged).unwrap();
     assert!(matches!(diff(file,&version),Frame::Error{code} if code=="expired"));
-    git(&["add", "one.txt"]);
-    git(&["commit", "-qm", "before rename"]);
+    git(&[
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+        "one.txt",
+    ]);
     git(&["mv", "one.txt", "two.txt"]);
     let (files, version) = status();
     let renamed = files
@@ -533,7 +567,12 @@ fn repository_groups_and_expiry() {
     let (files, version) = status();
     let deleted = files.iter().find(|f| f.group == Group::Unstaged).unwrap();
     assert!(matches!(diff(deleted,&version),Frame::Diff{lines,..}
-        if lines.len()==1 && lines[0].new.is_none() && lines[0].text=="unexpected change"));
+        if lines.len()==1 && lines[0].new.is_none() && lines[0].text=="first"));
+    git(&["add", "-u"]);
+    let (files, version) = status();
+    let removed = files.iter().find(|f| f.group == Group::Staged).unwrap();
+    assert!(matches!(diff(removed,&version),Frame::Diff{lines,..}
+        if lines.len()==1 && lines[0].new.is_none() && lines[0].text=="first"));
     reader.cancel();
     assert!(matches!(
         reader.read(Request::GitStatus),
@@ -555,6 +594,28 @@ fn disk_scope_and_size() {
     assert!(!previewable(&file, &Group::Untracked, Change::Added));
     assert!(!previewable(&file, &Group::Staged, Change::Conflicted));
     assert!(previewable(&file, &Group::Staged, Change::Added));
+}
+
+#[cfg(windows)]
+#[test]
+fn rejects_directory_junction() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(temp.path().join("external")).unwrap();
+    fs::write(temp.path().join("external/file.png"), b"outside").unwrap();
+    let result = std::process::Command::new("cmd.exe")
+        .current_dir(temp.path())
+        .args(["/d", "/c", "mklink", "/J", r"project\escape", "external"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let file = root.join("escape/file.png");
+    assert_eq!(fs::read(&file).unwrap(), b"outside");
+    assert!(matches!(
+        disk(&root, &file, 100),
+        Err("special" | "reparse")
+    ));
 }
 
 #[test]

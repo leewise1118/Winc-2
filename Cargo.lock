@@ -3771,6 +3771,7 @@ dependencies = [
  "subtle",
  "tokio",
  "tokio-tungstenite",
+ "winc-acp",
  "winc-protocol",
 ]
 

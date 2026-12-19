@@ -17,4 +17,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 futures-util = { version = "0.3", features = ["sink"] }
 
 [dev-dependencies]
+winc-acp.workspace = true
 tokio-tungstenite = "0.29"
+
+[[test]]
+name = "mobile"
+harness = false
