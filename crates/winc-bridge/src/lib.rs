@@ -1,4 +1,6 @@
 //! One desktop-owned share. Dropping it invalidates all issued capabilities.
+pub mod session;
+pub mod transport;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
