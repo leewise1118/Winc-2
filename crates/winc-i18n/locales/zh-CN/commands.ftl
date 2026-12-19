@@ -242,6 +242,7 @@ cmd-dock-agent = 停靠 Agent 面板
 cmd-split-agent = 将 Agent 面板移至右侧分屏
 cmd-agent-to-editor = 将 Agent 面板移至编辑区
 cmd-toggle-agent = 切换 Agent 面板
+cmd-attach-agent-context = 将文件或选区添加到 Agent
 cmd-show-files = 显示文件
 cmd-show-outline = 显示大纲
 cmd-increase-font-size = 放大字号

@@ -9,6 +9,13 @@ impl App {
     ///
     /// 左键按在按钮上时先不执行，留到松开（见 [`App::release_button`]）。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        let (x, y) = self.pointer.mouse;
+        if self.conversation.controls.follow
+            && !self.agent_in_editor()
+            && self.layout.editor.contains(x, y)
+        {
+            self.conversation.controls.follow = false;
+        }
         // 上一次按下没有收到松开：不再等它。
         self.pointer.deferred_press = None;
         if button == MouseButton::Left && self.defers_press() {
@@ -554,12 +561,16 @@ impl App {
                 let least = self.min_panel_width();
                 let other = if right {
                     if self.layout.sidebar.w > 0.0 {
-                        self.layout.sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                        self.layout.sidebar.w
+                            + crate::theme::ISLAND_MARGIN
+                            + crate::theme::ISLAND_GAP / 2.0
                     } else {
                         0.0
                     }
                 } else if self.layout.right_sidebar.w > 0.0 {
-                    self.layout.right_sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                    self.layout.right_sidebar.w
+                        + crate::theme::ISLAND_MARGIN
+                        + crate::theme::ISLAND_GAP / 2.0
                 } else {
                     0.0
                 };

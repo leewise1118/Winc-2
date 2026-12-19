@@ -81,18 +81,116 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 4] {
     ]
 }
 
-fn draw_agent(app: &App, frame: &mut Frame<'_>, editor: bool) {
+mod transcript;
+
+fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
+    app.start_agent(false);
+    if app.agent_focused() {
+        app.agent_suggestions();
+    }
+    let (log, input, send) = app.agent_parts(editor);
+    let focused = app.agent_focused() && !app.showing_background_pane();
+    let mut field = std::mem::take(&mut app.conversation.input);
+    let area = input.inset(6., 4.);
+    let wrap = wrap_area_field(app, frame, area.w, &mut field, focused);
+    field_box(app, frame, input, app.palette.sidebar_bg, focused, false);
+    draw_area_field(
+        app,
+        frame,
+        area,
+        &mut field,
+        wrap,
+        "Enter · Shift+Enter",
+        focused,
+    );
+    app.conversation.input = field;
+    let c = &app.conversation;
+    frame.rect_clipped(send, 5., app.palette.current_file, send);
+    ui_text(
+        frame,
+        app,
+        send.x + 8.,
+        send,
+        if c.approval.is_some() {
+            "Approve"
+        } else if c.failed {
+            "Retry"
+        } else if c.busy {
+            "Stop"
+        } else {
+            "Send ↑"
+        },
+        app.palette.accent,
+        send,
+    );
+    let status = Rect::new(input.x, send.y, (send.x - input.x).max(0.), send.h);
+    ui_text(
+        frame,
+        app,
+        status.x,
+        status,
+        &c.status,
+        app.palette.text_muted,
+        status,
+    );
+    for (i, chip) in c.chips.iter().enumerate() {
+        let r = Rect::new(log.x, log.y + log.h + i as f32 * 24., log.w, 24.);
+        ui_text(frame, app, r.x, r, &chip.label(), app.palette.accent, r);
+    }
+    let mut y = log.y + log.h + c.chips.len() as f32 * 24.;
+    for name in &c.extra {
+        let r = Rect::new(log.x, y, log.w, 24.);
+        ui_text(
+            frame,
+            app,
+            r.x,
+            r,
+            &format!("{name} ×"),
+            app.palette.accent,
+            r,
+        );
+        y += 24.;
+    }
+    for (title, _) in app.agent_bars() {
+        let r = Rect::new(log.x, y, log.w, 24.);
+        ui_text(frame, app, r.x, r, &title, app.palette.accent, r);
+        y += 24.;
+    }
+    transcript::draw(app, frame, log);
+    let menu = &app.conversation.controls;
+    for (i, (title, _)) in menu.menu.iter().skip(menu.page).enumerate() {
+        let r = Rect::new(log.x, log.y + 26. * i as f32, log.w, 26.);
+        if r.y >= log.y + log.h {
+            break;
+        }
+        frame.rect_clipped(r, 0., app.palette.current_file, log);
+        ui_text(frame, app, r.x + 5., r, title, app.palette.text, log);
+    }
     let (row, move_button, split) = app.agent_header(editor);
     let right = app.sidebar_view_on_right(crate::layout::SidebarView::Agent);
     let p = &app.palette;
-    let color = if (editor && app.focus == crate::app::Focus::Editor && !app.showing_background_pane())
-        || (!editor && app.focus == crate::app::Focus::Agent)
-    {
-        p.accent
-    } else {
-        p.text_muted
-    };
+    let color =
+        if (editor && app.focus == crate::app::Focus::Editor && !app.showing_background_pane())
+            || (!editor && app.focus == crate::app::Focus::Agent)
+        {
+            p.accent
+        } else {
+            p.text_muted
+        };
     ui_text(frame, app, row.x + 12.0, row, "Agent", color, row);
+    if row.w > 174. {
+        ui_text(frame, app, row.x + 66., row, "+ New", p.accent, row);
+    }
+    if row.w > 174. {
+        let r = Rect::new(row.x + 110., row.y, (row.w - 174.).max(0.), row.h);
+        let name = app
+            .conversation
+            .controls
+            .profile
+            .as_deref()
+            .unwrap_or("Menu");
+        ui_text(frame, app, r.x, r, &format!("▾ {name}"), p.accent, r);
+    }
     for button in [move_button, split] {
         if button.contains(app.mouse().0, app.mouse().1) {
             frame.rect_clipped(button.inset(3.0, 3.0), 5.0, p.current_file, row);

@@ -161,6 +161,7 @@ use When::*;
 /// 不少键盘布局用 `AltGr` 加数字输入 `~`、`^` 等字符。
 pub(super) const COMMON: &[PresetRow] = &[
     row(ToggleAgent, Everywhere, &["alt+cmd+a"], &["ctrl+alt+a"]),
+    row(AttachAgentContext, Editor, &["alt+cmd+i"], &["ctrl+alt+i"]),
     row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["shift+alt+1"]),
     row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
     row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),

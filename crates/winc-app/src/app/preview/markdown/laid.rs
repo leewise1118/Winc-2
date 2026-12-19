@@ -17,6 +17,17 @@ use crate::app::{App, Focus};
 mod block;
 use block::{has_toggles, lay_block, live_raw, with_cx};
 
+pub(crate) fn agent_block(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    key: Key,
+    block: &winc_preview::markdown::Block,
+) -> winc_typeset::LaidBlock {
+    with_cx(app, frame, key, |cx, env| {
+        lay_block(cx, block, key.width, env, None, None)
+    })
+}
+
 /// 没有设置 `markdown.size` 时正文字号与编辑器字号之比：编辑器字号 13 逻辑像素时，正文为
 /// 16 逻辑像素。
 const BASE_RATIO: f32 = 16.0 / 13.0;
