@@ -353,7 +353,10 @@ fn run_worker(
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 text.push_str(&String::from_utf8_lossy(&buffer[..n]));
                 if text.len() > 65536 {
-                    let start = text.ceil_char_boundary(text.len() - 65536);
+                    let mut start = text.len() - 65536;
+                    while !text.is_char_boundary(start) {
+                        start += 1;
+                    }
                     text.drain(..start);
                 }
             }

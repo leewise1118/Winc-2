@@ -113,12 +113,23 @@ impl Controls {
             self.menu.clear();
             return;
         }
-        self.menu.push(("History".into(), Choice::History));
+        self.menu.push((
+            winc_i18n::t!("workspace-agent-history").into(),
+            Choice::History,
+        ));
         if self.readonly {
-            self.menu.push(("Resume session".into(), Choice::Resume))
+            self.menu.push((
+                winc_i18n::t!("workspace-agent-resume").into(),
+                Choice::Resume,
+            ))
         }
         self.menu.push((
-            format!("Follow · {}", if self.follow { "on" } else { "off" }),
+            if self.follow {
+                winc_i18n::t!("workspace-agent-follow-on")
+            } else {
+                winc_i18n::t!("workspace-agent-follow-off")
+            }
+            .into(),
             Choice::Follow,
         ));
         for name in &self.profiles {
@@ -135,7 +146,11 @@ impl Controls {
             ));
         }
         for (name, model, id) in &self.settings {
-            let kind = if *model { "Model" } else { "Mode" };
+            let kind = if *model {
+                winc_i18n::t!("workspace-agent-model")
+            } else {
+                winc_i18n::t!("workspace-agent-mode")
+            };
             let check = if self.current[*model as usize] == *id {
                 "✓"
             } else {
@@ -181,7 +196,8 @@ impl App {
                     c.remove_mention();
                     c.input.insert(&s);
                 } else {
-                    c.input.set_text(&format!("{s} "))
+                    c.input.select_all();
+                    c.input.insert(&format!("{s} "));
                 }
             }
             Choice::File(path) => {
@@ -229,7 +245,7 @@ impl App {
                         .push((cmd.into(), Choice::Command(cmd.into())));
                 }
             }
-        } else if query.starts_with('@') {
+        } else if let Some(mention) = query.strip_prefix('@') {
             for kind in [
                 "@diagnostics",
                 "@diagnostics:current",
@@ -247,10 +263,7 @@ impl App {
                 }
             }
             let folders = query.starts_with("@folder:");
-            let filter = query
-                .split_once(':')
-                .map_or(&query[1..], |v| v.1)
-                .to_owned();
+            let filter = query.split_once(':').map_or(mention, |v| v.1).to_owned();
             self.prepare_index();
             let idx = &mut self.overlays.picker.index;
             let mut seen = std::collections::HashSet::new();
@@ -285,9 +298,20 @@ impl App {
 }
 impl Conversation {
     fn remove_mention(&mut self) {
-        let text = self.input.text();
-        if let Some((prefix, _)) = text.rsplit_once('@') {
-            self.input.set_text(&prefix.to_owned())
+        if let Some(start) = self.input.text().rfind('@') {
+            self.input.set_caret(self.input.text().len(), false);
+            self.input.set_caret(start, true);
+            self.input.delete(crate::field::Unit::Char, false);
         }
     }
+}
+
+#[test]
+fn agent_mention_preserves_prompt_and_caret() {
+    let mut c = Conversation::default();
+    c.input.insert("检查 @fi");
+    c.remove_mention();
+    assert_eq!(c.input.text(), "检查 ");
+    c.input.insert("@file:");
+    assert_eq!(c.input.text(), "检查 @file:");
 }

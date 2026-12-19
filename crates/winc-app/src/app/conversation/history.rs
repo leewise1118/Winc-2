@@ -78,7 +78,7 @@ impl Conversation {
                 .push((format!("{profile} · {title}"), Choice::Record(r)));
         }
         if self.controls.menu.is_empty() {
-            self.status = "No history".into()
+            self.status = winc_i18n::t!("workspace-agent-empty").into()
         }
     }
     pub(super) fn browse(&mut self, r: &Json) {
@@ -106,7 +106,7 @@ impl Conversation {
                 Some((a.first()?.as_bool()?, a.get(1)?.as_str()?.into()))
             })
             .collect();
-        self.status = "Read-only · Resume or + New".into();
+        self.status = winc_i18n::t!("workspace-agent-readonly").into();
         self.failed = false;
         self.expanded = false;
         self.approval = None;

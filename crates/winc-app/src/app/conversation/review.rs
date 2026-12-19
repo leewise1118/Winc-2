@@ -79,9 +79,9 @@ impl Conversation {
         for (path, c) in &self.changes {
             let file = path.file_name().unwrap_or_default().to_string_lossy();
             for (title, accept) in [
-                ("Diff", None),
-                ("Accept", Some(true)),
-                ("Reject", Some(false)),
+                (winc_i18n::t!("workspace-agent-diff"), None),
+                (winc_i18n::t!("workspace-agent-accept"), Some(true)),
+                (winc_i18n::t!("workspace-agent-reject"), Some(false)),
             ] {
                 self.controls.menu.push((
                     format!("{title} · {file}"),
@@ -90,7 +90,10 @@ impl Conversation {
             }
             if let Some(old) = &c.baseline {
                 for (i, h) in line_hunks(old, &c.written).iter().enumerate() {
-                    for (label, accept) in [("Accept", true), ("Reject", false)] {
+                    for (label, accept) in [
+                        (winc_i18n::t!("workspace-agent-accept"), true),
+                        (winc_i18n::t!("workspace-agent-reject"), false),
+                    ] {
                         self.controls.menu.push((
                             format!("{label} · {file}:{}", h.new.start + 1),
                             Choice::Change(path.clone(), Some(i), Some(accept)),
@@ -138,7 +141,7 @@ impl App {
             if let Some(change) = c.changes.get(path)
                 && prior.as_ref() != Some(&change.written)
             {
-                return Err("File changed since Agent edit".into());
+                return Err(winc_i18n::t!("workspace-agent-conflict").into());
             }
             let baseline = c
                 .changes
@@ -184,16 +187,16 @@ impl App {
             })
         });
         if path.is_symlink() || existing.is_some_and(|i| self.editor.documents[i].is_dirty()) {
-            return Err("Save or resolve local edits before Agent writes".into());
+            return Err(winc_i18n::t!("workspace-agent-dirty").into());
         }
         if let Some(old) = expected
             && std::fs::read_to_string(path).as_deref().ok() != Some(old)
         {
-            return Err("File changed on disk".into());
+            return Err(winc_i18n::t!("workspace-agent-external").into());
         }
         let Some(text) = new else {
             if existing.is_some() {
-                return Err("Close the newly created file before rejecting it".into());
+                return Err(winc_i18n::t!("workspace-agent-close-first").into());
             }
             return std::fs::remove_file(path).map_err(|e| e.to_string());
         };

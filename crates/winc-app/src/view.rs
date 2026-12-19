@@ -112,13 +112,13 @@ fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
         send.x + 8.,
         send,
         if c.approval.is_some() {
-            "Approve"
+            winc_i18n::t!("workspace-agent-approve")
         } else if c.failed {
-            "Retry"
+            winc_i18n::t!("workspace-agent-retry")
         } else if c.busy {
-            "Stop"
+            winc_i18n::t!("workspace-agent-stop")
         } else {
-            "Send ↑"
+            winc_i18n::t!("workspace-agent-send")
         },
         app.palette.accent,
         send,
@@ -179,7 +179,15 @@ fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
         };
     ui_text(frame, app, row.x + 12.0, row, "Agent", color, row);
     if row.w > 174. {
-        ui_text(frame, app, row.x + 66., row, "+ New", p.accent, row);
+        ui_text(
+            frame,
+            app,
+            row.x + 66.,
+            row,
+            winc_i18n::t!("workspace-agent-new"),
+            p.accent,
+            row,
+        );
     }
     if row.w > 174. {
         let r = Rect::new(row.x + 110., row.y, (row.w - 174.).max(0.), row.h);
@@ -188,7 +196,7 @@ fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
             .controls
             .profile
             .as_deref()
-            .unwrap_or("Menu");
+            .unwrap_or(winc_i18n::t!("workspace-agent-menu"));
         ui_text(frame, app, r.x, r, &format!("▾ {name}"), p.accent, r);
     }
     for button in [move_button, split] {

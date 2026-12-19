@@ -12,6 +12,12 @@ pub(in crate::app) enum Location {
 }
 
 impl App {
+    pub(in crate::app) fn agent_tab_closed(&mut self, id: DocumentId) {
+        if matches!(self.panels.sidebar.agent, Location::Editor(open) if open == id) {
+            self.conversation.stop();
+            self.panels.sidebar.agent = Location::Hidden;
+        }
+    }
     pub(in crate::app) fn agent_docked(&self) -> bool {
         matches!(self.panels.sidebar.agent, Location::Docked(_))
     }
@@ -134,6 +140,12 @@ impl App {
         } else {
             self.set_focus(if editor { Focus::Editor } else { Focus::Agent });
             let (log, input, send) = self.agent_parts(editor);
+            if input.contains(x, y) {
+                self.conversation.transcript.selection = None;
+                self.click_field(x, y);
+                self.request_redraw();
+                return;
+            }
             if log.contains(x, y) && !self.conversation.controls.menu.is_empty() {
                 let n = self.conversation.controls.page + ((y - log.y) / 26.) as usize;
                 if let Some((_, choice)) = self.conversation.controls.menu.get(n).cloned() {

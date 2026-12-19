@@ -160,9 +160,10 @@ impl Conversation {
             && let Some(client) = &self.client
         {
             self.stopping = true;
-            self.status = client
-                .cancel()
-                .map_or_else(|e| e.to_string(), |()| "Stopping…".into());
+            self.status = client.cancel().map_or_else(
+                |e| e.to_string(),
+                |()| winc_i18n::t!("workspace-agent-stopping").into(),
+            );
         }
     }
     fn incoming(&mut self, line: &str) {
@@ -226,7 +227,7 @@ impl Conversation {
                             .entry(format!("thought-{row}"))
                             .or_insert_with(|| Tool {
                                 row,
-                                title: "Thinking".into(),
+                                title: winc_i18n::t!("workspace-agent-thinking").into(),
                                 ..Default::default()
                             });
                         t.detail.push_str(text);
@@ -321,15 +322,15 @@ impl Conversation {
             }
             Event::Connected { session_id } => {
                 if self.controls.readonly && self.resume.as_ref() != Some(&session_id) {
-                    self.status = "Cannot resume · Read-only · + New".into();
+                    self.status = winc_i18n::t!("workspace-agent-restore-error").into();
                     self.client = None;
                     return;
                 }
                 self.controls.readonly = false;
                 self.status = match self.resume.take() {
-                    Some(old) if old == session_id => "Session restored",
-                    Some(_) => "New session · previous messages are read-only",
-                    None => "Connected",
+                    Some(old) if old == session_id => winc_i18n::t!("workspace-agent-restored"),
+                    Some(_) => winc_i18n::t!("workspace-agent-fallback"),
+                    None => winc_i18n::t!("workspace-agent-connected"),
                 }
                 .into();
                 self.session = Some(session_id);
@@ -367,7 +368,7 @@ impl Conversation {
             }
             Event::Disconnected { stderr } => {
                 self.cancel_permissions();
-                self.status = "Disconnected".into();
+                self.status = winc_i18n::t!("workspace-agent-disconnected").into();
                 self.diagnostics = stderr;
                 self.failed = true;
                 self.resume = self.session.take();
@@ -490,7 +491,7 @@ impl App {
             let (start, end, body) = if let Some(r) = chip.range.clone() {
                 let rope = ropey::Rope::from_str(&text);
                 if r.end > rope.len_chars() {
-                    return Err("Selection changed, attach again".into());
+                    return Err(winc_i18n::t!("workspace-agent-selection-changed").into());
                 }
                 (
                     rope.char_to_line(r.start) + 1,
@@ -658,26 +659,25 @@ impl App {
         if matches!(
             command,
             Err(winc_config::AgentProfileError::ProjectApprovalRequired)
-        ) {
-            if let (Some(root), Ok(profile)) = (root, config.agent_profile(project.as_ref(), true))
-            {
-                let current = (root.to_owned(), profile.clone());
-                if !approve || c.approval.as_ref() != Some(&current) {
-                    c.status = format!(
-                        "Project command: {} {:?} (env: {:?})",
-                        profile.command,
-                        profile.args,
-                        profile.env.keys()
-                    );
-                    c.approval = Some(current);
-                    return;
-                }
-                command = config.agent_command(project.as_ref(), true);
+        ) && let (Some(root), Ok(profile)) = (root, config.agent_profile(project.as_ref(), true))
+        {
+            let current = (root.to_owned(), profile.clone());
+            if !approve || c.approval.as_ref() != Some(&current) {
+                c.status = format!(
+                    "{}: {} {:?} (env: {:?})",
+                    winc_i18n::t!("workspace-agent-command"),
+                    profile.command,
+                    profile.args,
+                    profile.env.keys()
+                );
+                c.approval = Some(current);
+                return;
             }
+            command = config.agent_command(project.as_ref(), true);
         }
         c.approval = None;
         let Ok(command) = command else {
-            c.status = "Configure agent in config.json".into();
+            c.status = winc_i18n::t!("workspace-agent-configure").into();
             c.failed = true;
             c.diagnostics=r#"{"agent":{"defaultProfile":"local","profiles":{"local":{"command":"your-acp-agent","args":[],"env":{}}}}}"#.into();
             c.expanded = true;
@@ -686,7 +686,7 @@ impl App {
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };
-        c.status = "Connecting…".into();
+        c.status = winc_i18n::t!("workspace-agent-connecting").into();
         c.client = Some(AsyncClient::connect(
             command,
             c.cwd.clone(),
@@ -789,7 +789,7 @@ impl App {
                 c.busy = true;
                 c.streaming = false;
                 c.stopping = false;
-                c.status = "Generating…".into();
+                c.status = winc_i18n::t!("workspace-agent-generating").into();
             }
             Err(e) => c.status = e.to_string(),
         }
@@ -799,13 +799,13 @@ impl App {
         let mut bars = Vec::new();
         if !c.changes.is_empty() {
             bars.push((
-                format!("Review · {} files written to disk", c.changes.len()),
+                winc_i18n::t!("workspace-agent-review", count = c.changes.len()),
                 Choice::Review,
             ))
         }
         if !c.controls.plan.is_empty() {
             bars.push((
-                format!("Plan · {} steps", c.controls.plan.len()),
+                winc_i18n::t!("workspace-agent-plan", count = c.controls.plan.len()),
                 Choice::Plan,
             ));
             if c.controls.plan_open {

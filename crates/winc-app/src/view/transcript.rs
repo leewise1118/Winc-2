@@ -84,8 +84,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
             if tool {
                 let (location, diff) = app.conversation.tool_links(i);
                 let mut x = log.right();
-                for (enabled, id, label) in [(diff, "diff", "Diff"), (location, "location", "Open")]
-                {
+                for (enabled, id, label) in [
+                    (diff, "diff", winc_i18n::t!("workspace-agent-diff")),
+                    (location, "location", winc_i18n::t!("workspace-agent-open")),
+                ] {
                     if enabled {
                         x -= 50.;
                         let r = Rect::new(x, y, 50., 26.).intersect(log);
@@ -101,9 +103,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
                 log.x,
                 heading,
                 if *user {
-                    "You"
+                    winc_i18n::t!("workspace-agent-you")
                 } else if tool {
-                    "Tool · Details"
+                    winc_i18n::t!("workspace-agent-details")
                 } else {
                     "Agent"
                 },
@@ -172,7 +174,15 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
                 }
                 if let Some(code) = copy {
                     let r = Rect::new(log.right() - 50., y, 50., 22.).intersect(log);
-                    ui_text(frame, app, r.x, r, "Copy", app.palette.accent, log);
+                    ui_text(
+                        frame,
+                        app,
+                        r.x,
+                        r,
+                        winc_i18n::t!("workspace-agent-copy"),
+                        app.palette.accent,
+                        log,
+                    );
                     t.copies.push((r, code.clone()));
                 }
             }

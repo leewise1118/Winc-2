@@ -84,7 +84,8 @@ fn run_mock_agent() {
                 .and_then(Json::as_str)
                 .unwrap_or("");
             if text == "approve" {
-                writeln!(out,"{}",r#"{"jsonrpc":"2.0","id":"req","method":"session/request_permission","params":{"sessionId":"sess-1","options":[{"optionId":"yes","name":"Allow once"}]}}"#).unwrap();
+                let request = r#"{"jsonrpc":"2.0","id":"req","method":"session/request_permission","params":{"sessionId":"sess-1","options":[{"optionId":"yes","name":"Allow once"}]}}"#;
+                writeln!(out, "{request}").unwrap();
                 out.flush().unwrap();
                 let response = read().unwrap();
                 assert_eq!(response.get("id").unwrap().as_str(), Some("req"));

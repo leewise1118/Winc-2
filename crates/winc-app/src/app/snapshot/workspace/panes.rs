@@ -197,4 +197,27 @@ fn agent_writes_preserve_accepted_hunks_and_detect_conflicts() {
     app.review_change(other.clone(), None, Some(false));
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "external");
     assert!(app.conversation.changes.contains_key(&other));
+    write(&mut app, &path, "latest\n");
+    app.editor
+        .active_mut()
+        .unwrap()
+        .execute(winc_editor::Command::Undo, 10, 4);
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        "A\nb\nc\n"
+    );
+    write(&mut app, &path, "overwrite\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "latest\n");
+    assert_eq!(
+        app.conversation.status,
+        winc_i18n::t!("workspace-agent-dirty")
+    );
+    app.review_change(path.clone(), None, Some(false));
+    assert!(app.conversation.changes.contains_key(&path));
 }
