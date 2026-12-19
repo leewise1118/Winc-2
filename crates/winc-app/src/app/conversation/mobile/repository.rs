@@ -3,7 +3,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
 };
 use winc_bridge::transport::Repository;
 use winc_editor::{
@@ -36,14 +36,28 @@ impl Listing {
     }
 }
 struct Reader {
-    git: OnceLock<Option<Git>>,
+    git: crate::app::git::SharedGit,
+    shell: Shell,
+    program: Option<String>,
     root: PathBuf,
     cancel: Cancel,
     listing: Mutex<Listing>,
 }
-pub(super) fn open(root: PathBuf) -> Arc<dyn Repository> {
+#[cfg(test)]
+fn open(root: PathBuf) -> Arc<dyn Repository> {
+    configured(root, Shell::with_vars(std::env::vars_os().collect()), None)
+}
+pub(super) fn configured(
+    root: PathBuf,
+    shell: Shell,
+    program: Option<String>,
+) -> Arc<dyn Repository> {
     Arc::new(Reader {
-        git: OnceLock::new(),
+        // Use the desktop executable and shell, but keep trust decisions and
+        // cancellation scoped to this read-only mobile connection.
+        git: Default::default(),
+        shell,
+        program,
         root,
         cancel: Cancel::default(),
         listing: Default::default(),
@@ -61,10 +75,8 @@ impl Repository for Reader {
             return None;
         }
         let bytes = if resource.group == Group::Staged {
-            self.git()
-                .ok()?
-                .index_content(&self.root, &resource.path, &self.cancel)
-                .ok()??
+            let git = self.git().ok()?;
+            self.index(&git, resource).ok()?
         } else {
             disk(&self.root, &resource.path, 16 * 1024 * 1024).ok()?
         };
@@ -129,12 +141,42 @@ fn allowed(path: &Path) -> bool {
 fn opaque() -> Result<String> {
     winc_bridge::resource_id().map_err(|_| "unavailable")
 }
+// Only retry idempotent Git reads. The process may fail after writing a
+// partial response, so restart the entire read rather than appending to it.
+fn git_read<T>(cancel: &Cancel, mut read: impl FnMut() -> Result<T>) -> Result<T> {
+    if cancel.is_cancelled() {
+        return Err("cancelled");
+    }
+    let result = read();
+    if cancel.is_cancelled() {
+        return Err("cancelled");
+    }
+    match result {
+        Err(
+            "status_failed" | "status_incomplete" | "index_failed" | "head_failed" | "log_failed",
+        ) => {
+            let retry = read();
+            if cancel.is_cancelled() {
+                Err("cancelled")
+            } else {
+                retry
+            }
+        }
+        other => other,
+    }
+}
 impl Reader {
-    fn git(&self) -> Result<&Git> {
+    fn git(&self) -> Result<Git> {
         self.git
-            .get_or_init(|| Git::find(&Shell::with_vars(std::env::vars_os().collect())).ok())
-            .as_ref()
-            .ok_or("git_unavailable")
+            .resolve(&self.shell, self.program.as_deref())
+            .map_err(|_| "git_unavailable")
+    }
+    fn index(&self, git: &Git, resource: &Resource) -> Result<Vec<u8>> {
+        git_read(&self.cancel, || {
+            git.index_content(&self.root, &resource.path, &self.cancel)
+                .map_err(|_| "index_failed")?
+                .ok_or("expired")
+        })
     }
     fn query(&self, req: Request) -> Result<Frame> {
         if self.cancel.is_cancelled() || git::find_root(&self.root).as_ref() != Some(&self.root) {
@@ -146,10 +188,7 @@ impl Reader {
             Request::GitStatus => {
                 // --branch supplies a header even for an unborn branch. Never
                 // report a missing header as a clean working tree.
-                let read_status = || {
-                    if self.cancel.is_cancelled() {
-                        return Err("cancelled");
-                    }
+                let status = git_read(&self.cancel, || {
                     let status = git
                         .status(&self.root, &self.cancel)
                         .map_err(|_| "status_failed")?;
@@ -158,8 +197,7 @@ impl Reader {
                         .is_some()
                         .then_some(status)
                         .ok_or("status_incomplete")
-                };
-                let status = read_status().or_else(|_| read_status())?;
+                })?;
                 if status.truncated {
                     return Err("too_large");
                 }
@@ -230,19 +268,25 @@ impl Reader {
                 if page > 2500 {
                     return Err("invalid_page");
                 }
-                let mut log = git
-                    .log_stream_cancellable(&self.root, &Default::default(), &self.cancel)
-                    .map_err(|_| "log_failed")?;
-                let mut commits = Vec::new();
-                for _ in 0..=page {
-                    if self.cancel.is_cancelled() {
-                        return Err("cancelled");
+                let commits = git_read(&self.cancel, || {
+                    let mut log = git
+                        .log_stream_cancellable(&self.root, &Default::default(), &self.cancel)
+                        .map_err(|_| "log_failed")?;
+                    let mut commits = Vec::new();
+                    for _ in 0..=page {
+                        if self.cancel.is_cancelled() {
+                            return Err("cancelled");
+                        }
+                        commits = log.next(20).map_err(|_| "log_failed")?;
+                        if commits.is_empty() {
+                            if page == 0 && list.head.is_some() {
+                                return Err("log_failed");
+                            }
+                            break;
+                        }
                     }
-                    commits = log.next(20).map_err(|_| "log_failed")?;
-                    if commits.is_empty() {
-                        break;
-                    }
-                }
+                    Ok(commits)
+                })?;
                 Ok(Frame::GitLog {
                     page,
                     commits: commits
@@ -278,22 +322,22 @@ impl Reader {
                     let index = if group == Group::Staged && r.change == Change::Deleted {
                         vec![]
                     } else {
-                        git.index_content(&self.root, &r.path, &self.cancel)
-                            .map_err(|_| "index_failed")?
-                            .ok_or("expired")?
+                        self.index(&git, r)?
                     };
                     let (old, new) = if group == Group::Staged {
                         let old = if let Some(oid) =
                             list.head.as_deref().filter(|_| r.change != Change::Added)
                         {
-                            git.content_at(
-                                &self.root,
-                                oid,
-                                r.from.as_ref().unwrap_or(&r.path),
-                                &self.cancel,
-                            )
-                            .map_err(|_| "head_failed")?
-                            .ok_or("expired")?
+                            git_read(&self.cancel, || {
+                                git.content_at(
+                                    &self.root,
+                                    oid,
+                                    r.from.as_ref().unwrap_or(&r.path),
+                                    &self.cancel,
+                                )
+                                .map_err(|_| "head_failed")?
+                                .ok_or("expired")
+                            })?
                         } else {
                             vec![]
                         };
@@ -461,6 +505,60 @@ fn pages(old: &[u8], new: &[u8]) -> Result<Vec<Vec<Line>>> {
     }
     Ok(pages)
 }
+#[test]
+fn bounded_git_read_recovery() {
+    for failure in [
+        "index_failed",
+        "head_failed",
+        "log_failed",
+        "status_failed",
+        "status_incomplete",
+    ] {
+        let mut attempts = 0;
+        let data = git_read(&Cancel::default(), || {
+            attempts += 1;
+            if attempts == 1 { Err(failure) } else { Ok(42) }
+        });
+        assert_eq!(data, Ok(42));
+        assert_eq!(attempts, 2);
+    }
+    for (failure, expected) in [("log_failed", 2), ("expired", 1), ("conflict", 1)] {
+        let mut attempts = 0;
+        let result = git_read::<()>(&Cancel::default(), || {
+            attempts += 1;
+            Err(failure)
+        });
+        assert_eq!(result, Err(failure));
+        assert_eq!(attempts, expected);
+    }
+    let cancel = Cancel::default();
+    let mut calls = 0;
+    let result = git_read::<()>(&cancel, || {
+        calls += 1;
+        cancel.cancel();
+        Err("index_failed")
+    });
+    assert_eq!(result, Err("cancelled"));
+    assert_eq!(calls, 1);
+    assert_eq!(
+        git_read::<()>(&cancel, || panic!("cancelled")),
+        Err("cancelled")
+    );
+}
+
+#[test]
+fn missing_configured_git_is_not_cached_or_replaced_by_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let program = temp.path().join("fixture-git.exe");
+    let shell = Shell::with_vars(std::env::vars_os().collect());
+    let git = crate::app::git::SharedGit::default();
+    let path = program.to_str();
+    assert!(git.resolve(&shell, path).is_err());
+    // Resolution only checks this path; never execute the placeholder.
+    fs::write(&program, b"placeholder").unwrap();
+    assert!(git.resolve(&shell, path).is_ok());
+}
+
 #[test]
 fn conflict_and_preview_versions() {
     use std::{

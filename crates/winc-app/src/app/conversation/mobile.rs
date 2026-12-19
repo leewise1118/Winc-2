@@ -216,9 +216,11 @@ impl App {
                     return;
                 };
                 service.session.allow_control(control);
-                service
-                    .bridge
-                    .repository(move |_| repository::open(root.clone()));
+                let shell = self.format.formatter.shell().clone();
+                let program = self.config.git_path.clone();
+                service.bridge.repository(move |_| {
+                    repository::configured(root.clone(), shell.clone(), program.clone())
+                });
                 c.mobile = Some(Sharing {
                     service,
                     id,
