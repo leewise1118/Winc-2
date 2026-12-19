@@ -8,10 +8,13 @@ use std::{
 };
 
 // Share the borrowed JSON codec without linking the LSP stack.
+mod async_client;
 #[path = "../../winc-lsp/src/json.rs"]
 #[allow(dead_code)]
 mod json;
 mod tree;
+
+pub use async_client::{AsyncClient, Event};
 
 /// Select an absolute directory from the window context.
 pub fn working_directory<'a>(
