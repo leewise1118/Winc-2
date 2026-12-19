@@ -3403,6 +3403,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "winc-bridge"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "winc-protocol",
+]
+
+[[package]]
 name = "winc-config"
 version = "0.0.0"
 dependencies = [
