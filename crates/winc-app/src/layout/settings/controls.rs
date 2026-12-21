@@ -8,7 +8,8 @@ impl Setting {
     pub fn is_text_field(self) -> bool {
         matches!(
             self,
-            Setting::GitPath
+            Setting::Acp(Acp::Name | Acp::Command | Acp::Arg(_) | Acp::Env(_))
+                | Setting::GitPath
                 | Setting::LatexPath
                 | Setting::TerminalStartFolder
                 | Setting::EditorRulers
@@ -42,7 +43,10 @@ impl Setting {
     }
 
     /// 是否为插件的文件或文件夹设置：输入框右端带「浏览」按钮。
-    pub fn is_plugin_path(self) -> bool {
+    pub fn has_path_picker(self) -> bool {
+        self.is_plugin_path() || self == Setting::Acp(Acp::Command)
+    }
+    fn is_plugin_path(self) -> bool {
         matches!(
             self,
             Setting::PluginValue(
@@ -242,6 +246,7 @@ impl Setting {
             | Setting::EditorRulers
             | Setting::WordSeparators
             | Setting::FilesExclude
+            | Setting::Acp(Acp::Name | Acp::Command | Acp::Arg(_) | Acp::Env(_))
             | Setting::AiBaseUrl
             | Setting::AiModel
             | Setting::AiReasoningEffort
@@ -340,7 +345,9 @@ impl Setting {
             | Setting::PluginRun(..)
             | Setting::PluginLog(_)
             | Setting::CommunityPlugin(_) => SettingControl::Button,
-            Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
+            Setting::Acp(_) | Setting::ExportSettings | Setting::ImportSettings => {
+                SettingControl::Button
+            }
         }
     }
 }

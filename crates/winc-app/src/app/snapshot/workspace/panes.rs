@@ -421,6 +421,36 @@ fn agent_cursor(app: &mut App, r: cpui_render::Rect, expected: winit::window::Cu
 }
 
 #[test]
+fn agent_tab_after_markdown_preview_receives_clicks() {
+    let dir = sample_folder("agent-preview-return");
+    let path = dir.join("notes.md");
+    std::fs::write(&path, "# Notes\n").unwrap();
+    let mut app = app_with(&path, false);
+    app.run_action(Action::ToggleAgent);
+    app.run_action(Action::AgentToEditor);
+    paint(&mut app);
+    let file = tab_point(&app, 0);
+    click(&mut app, file);
+    app.set_preview_mode(winc_editor::PreviewMode::Preview);
+    for _ in 0..4 {
+        app.wait_for_markdown();
+        paint(&mut app);
+    }
+    let preview = app.preview.markdown.area;
+    assert!(preview.h > 0.);
+    let agent = tab_point(&app, 1);
+    click(&mut app, agent);
+    paint(&mut app);
+    assert!(app.agent_in_editor());
+    let (profile, _) = App::agent_header_actions(app.agent_header(true).0);
+    agent_cursor(&mut app, profile, winit::window::CursorIcon::Pointer);
+    let input = app.agent_parts(true).1;
+    click(&mut app, (input.x + 12., input.y + 12.));
+    assert!(app.agent_focused());
+    assert_eq!(app.preview.markdown.area.h, 0.);
+}
+
+#[test]
 fn agent_cursor_tracks_controls_and_background_panes() {
     use winit::window::CursorIcon::*;
     let dir = sample_folder("agent-cursor");
@@ -490,6 +520,19 @@ fn agent_cursor_distinguishes_links_text_and_drag() {
     let text = t.hits[0].0;
     let path = t.hits.iter().find(|(_, a, _)| *a == 3).unwrap().0;
     agent_cursor(&mut app, text, Text);
+    app.on_mouse_down(MouseButton::Left);
+    agent_cursor(&mut app, copy, Text);
+    app.drop_drags();
+    assert!(app.conversation.transcript.pressed.is_none());
+    agent_cursor(&mut app, copy, Pointer);
+    agent_cursor(&mut app, text, Text);
+    app.on_mouse_down(MouseButton::Left);
+    // No release: the next press must still open the sessions drawer.
+    let sessions = App::agent_navigation(app.agent_header(false).0).0;
+    click(&mut app, (sessions.x + 10., sessions.y + 10.));
+    assert!(app.agent_sidebar.open);
+    assert!(app.conversation.transcript.pressed.is_none());
+    app.agent_sidebar.open = false;
     for r in [path, copy, link] {
         agent_cursor(&mut app, r, Pointer);
     }

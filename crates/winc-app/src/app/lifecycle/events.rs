@@ -554,6 +554,11 @@ impl App {
     /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
     /// 也核对一次，兜住后台任务的完成。
     pub(in crate::app) fn settle_focus(&mut self) {
+        if self.pointer.drag == crate::app::Drag::AgentText && !self.agent_focused() {
+            self.pointer.drag = crate::app::Drag::None;
+            self.conversation.transcript.pressed = None;
+            self.update_cursor_icon();
+        }
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
         }
@@ -649,6 +654,7 @@ impl App {
             }
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::Agent => self.poll_agent(),
+            UserEvent::AcpProbe(id, ok) => self.acp_result(id, ok),
             UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::LspInstallChecked(result) => self.lsp_installed(&result),
             UserEvent::ConfigChecked(id, checked) => self.config_checked(id, checked, false),

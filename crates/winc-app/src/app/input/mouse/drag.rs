@@ -22,17 +22,6 @@ impl App {
 
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
-        let t = &mut self.conversation.transcript;
-        if t.drag
-            && let Some(at) = t.at(x, y)
-            && let Some(pair) = &mut t.selection
-        {
-            pair.1 = at;
-            self.pointer.mouse = (x, y);
-            self.set_cursor_icon(CursorIcon::Text);
-            self.request_redraw();
-            return;
-        }
         let moved = self.pointer.mouse != (x, y);
         if self.drag_color_picker(x, y) {
             self.pointer.mouse = (x, y);
@@ -642,6 +631,15 @@ impl App {
                 ..
             } => {}
             Drag::Minimap { from, scroll } => self.drag_minimap(y, from, scroll),
+            Drag::AgentText => {
+                let t = &mut self.conversation.transcript;
+                if let Some(at) = t.at(x, y)
+                    && let Some(pair) = &mut t.selection
+                {
+                    pair.1 = at;
+                    self.request_redraw();
+                }
+            }
             Drag::LogText => self.drag_log_text(x, y),
             Drag::Hex => self.drag_hex(x, y),
             Drag::MarkdownText => self.drag_markdown(x, y),

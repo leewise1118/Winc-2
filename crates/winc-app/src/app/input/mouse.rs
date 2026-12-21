@@ -49,8 +49,13 @@ impl App {
     pub(in crate::app) fn on_mouse_up(&mut self, button: MouseButton) {
         if button == MouseButton::Left {
             let t = &mut self.conversation.transcript;
-            let dragged = std::mem::take(&mut t.drag);
-            if let Some((x, y, Some(url))) = t.pressed.take()
+            let dragged = self.pointer.drag == Drag::AgentText;
+            if dragged {
+                self.pointer.drag = Drag::None;
+            }
+            let press = t.pressed.take();
+            if dragged
+                && let Some((x, y, Some(url))) = press
                 && (self.pointer.mouse.0 - x).abs() < 4.
                 && (self.pointer.mouse.1 - y).abs() < 4.
                 && t.selection.is_some_and(|(a, b)| a == b)
@@ -59,6 +64,7 @@ impl App {
             }
             if dragged {
                 self.refresh_pointer_hover();
+                self.update_cursor_icon();
             }
         }
         if button == MouseButton::Left {

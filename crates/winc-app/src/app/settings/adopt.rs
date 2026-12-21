@@ -170,6 +170,12 @@ impl App {
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }
+        if old.agent_profiles != self.config.agent_profiles
+            || old.agent_default_profile != self.config.agent_default_profile
+        {
+            self.refresh_acp();
+            self.refresh_agent_profiles();
+        }
         if old.ai_headers != self.config.ai_headers {
             self.refresh_ai_header_rows();
         }

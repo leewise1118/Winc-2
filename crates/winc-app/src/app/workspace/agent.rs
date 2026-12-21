@@ -487,7 +487,7 @@ impl App {
                         });
                     t.pressed = Some((x, y, url));
                     t.selection = Some((at, at));
-                    t.drag = true;
+                    self.pointer.drag = Drag::AgentText;
                 }
             }
             Send if self.conversation.approval.is_some() => self.start_agent(true),

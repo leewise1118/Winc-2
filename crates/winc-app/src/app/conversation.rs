@@ -105,7 +105,6 @@ pub(crate) struct Transcript {
     pub(crate) max: f32,
     pub(crate) top: f32,
     pub(crate) hits: Vec<(Rect, usize, usize)>,
-    pub(crate) drag: bool,
     pub(crate) selection: Option<(usize, usize)>,
     pub(crate) all: String,
     pub(crate) links: Vec<(Rect, std::sync::Arc<str>)>,
@@ -708,6 +707,29 @@ impl App {
         self.start_agent(false);
         self.request_redraw();
     }
+    pub(in crate::app) fn refresh_agent_profiles(&mut self) {
+        let project = self
+            .editor
+            .root()
+            .and_then(Config::load_project)
+            .and_then(|(cfg, _)| cfg);
+        let profiles: Vec<_> = self
+            .config
+            .agent_profiles
+            .keys()
+            .chain(project.iter().flat_map(|p| p.agent_profiles.keys()))
+            .cloned()
+            .collect();
+        for c in std::iter::once(&mut self.conversation).chain(&mut self.agent_sessions) {
+            c.controls.profiles = profiles.clone();
+            if c.client.is_none() && c.failed && c.messages.is_empty() {
+                c.started = false;
+                c.failed = false;
+                c.expanded = false;
+                c.controls.profile = None;
+            }
+        }
+    }
     fn sync_agent_workspace(&mut self) {
         let root = self.editor.root();
         if self.conversation.started && self.conversation.workspace.as_deref() != root {
@@ -758,7 +780,7 @@ impl App {
             .as_ref()
             .and_then(|p| p.agent_default_profile.clone())
             .or_else(|| config.agent_default_profile.clone());
-        let mut command = config.agent_command(project.as_ref(), false);
+        let mut command = config.agent_profile(project.as_ref(), false);
         if matches!(
             command,
             Err(winc_config::AgentProfileError::ProjectApprovalRequired)
@@ -776,7 +798,7 @@ impl App {
                 c.approval = Some(current);
                 return;
             }
-            command = config.agent_command(project.as_ref(), true);
+            command = config.agent_profile(project.as_ref(), true);
         }
         c.approval = None;
         let Ok(command) = command else {
@@ -784,6 +806,11 @@ impl App {
             c.failed = true;
             c.diagnostics=r#"{"agent":{"defaultProfile":"local","profiles":{"local":{"command":"your-acp-agent","args":[],"env":{}}}}}"#.into();
             c.expanded = true;
+            return;
+        };
+        let Some(command) = crate::app::settings::acp::command(command, root) else {
+            c.failed = true;
+            c.status = winc_i18n::t!("settings-acp-missing").into();
             return;
         };
         let Some(proxy) = self.link.proxy.clone() else {

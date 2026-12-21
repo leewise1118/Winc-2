@@ -160,6 +160,8 @@ pub enum UserEvent {
     Lsp(u64),
     /// ACP Agent 后台线程有事件等待本窗口处理。
     Agent,
+    /// Finished an isolated ACP probe.
+    AcpProbe(u64, bool),
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
     /// 终端安装结束后，在原主机重新检查语言服务器。
@@ -762,6 +764,7 @@ enum Drag {
         start_x: f32,
         start_width: f32,
     },
+    AgentText,
     AgentScroll {
         bottom_bar: bool,
         editor: bool,
@@ -1303,6 +1306,7 @@ impl App {
     /// 按住鼠标时切换到其他应用不会收到松开事件；若不结束拖动，切回后即使未按键，
     /// 移动鼠标时分隔条、选区、滚动条和标签仍会跟随移动。
     fn drop_drags(&mut self) {
+        self.conversation.transcript.pressed = None;
         self.cancel_tree_drag();
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();

@@ -195,7 +195,7 @@ impl Setting {
             | S::AddLspLanguage
             | S::LspCommand(..) => return None,
             // 各请求头合在 `ai.headers` 一项中，清空值即移除这一项。
-            S::AiHeader(_) | S::AddAiHeader => return None,
+            S::Acp(_) | S::AiHeader(_) | S::AddAiHeader => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
@@ -371,6 +371,7 @@ impl Setting {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
             Setting::VimKey(c) => ctrl_label(c),
+            Setting::Acp(item) => item.label(),
             Setting::AiHeader(name) => name,
             Setting::AddAiHeader => t!("settings-ai-add-header"),
             Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
@@ -485,6 +486,44 @@ impl Setting {
             Setting::KeySearch => t!("settings-key-search"),
             Setting::Keymap => t!("settings-keys-keymap"),
             Setting::KeyMatches => t!("settings-key-matches"),
+        }
+    }
+}
+
+impl Acp {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Edit(n, _) => n,
+            Self::New => t!("settings-acp-new"),
+            Self::Name => t!("settings-acp-name"),
+            Self::Command => t!("settings-acp-command"),
+            Self::Arg(_) => t!("settings-acp-arg"),
+            Self::Env(_) => t!("settings-acp-env"),
+            Self::AddArg => t!("settings-acp-addarg"),
+            Self::AddEnv => t!("settings-acp-addenv"),
+            Self::Test => t!("settings-acp-test"),
+            Self::Save => t!("settings-acp-save"),
+            Self::Default => t!("settings-acp-default"),
+            Self::Delete => t!("settings-acp-delete"),
+            Self::Confirm => t!("settings-acp-confirm"),
+            Self::Cancel => t!("settings-acp-cancel"),
+        }
+    }
+    pub(crate) fn button(self) -> &'static str {
+        match self {
+            Self::Edit(_, true) => t!("settings-acp-edit-default"),
+            Self::Edit(..) => t!("settings-acp-edit"),
+            Self::New | Self::AddArg | Self::AddEnv => t!("settings-acp-add"),
+            Self::Confirm => t!("settings-acp-delete"),
+            _ => self.label(),
+        }
+    }
+    pub(crate) fn hint(self) -> &'static str {
+        match self {
+            Self::Command => t!("settings-acp-path"),
+            Self::Arg(_) => t!("settings-acp-hint"),
+            Self::Env(_) => "KEY=value",
+            _ => "",
         }
     }
 }

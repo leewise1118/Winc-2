@@ -28,6 +28,7 @@ impl App {
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
             None if setting.is_plain_text() => plain_text(&mut self.config, setting).clone(),
+            None if let Setting::Acp(a) = setting => self.acp_value(a),
             None if setting.is_ai_header() => self.ai_header_value(setting),
             None if setting.is_host_setting() => self.host_value(setting),
             None => self.font_setting(setting).clone(),
@@ -162,6 +163,9 @@ impl App {
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
+            None if let Setting::Acp(a) = setting => {
+                self.commit_acp_field(a, value.unwrap_or_default())
+            }
             None if setting.is_ai_header() => self.settings_commit_ai_header(setting, value),
             None if setting.is_host_setting() => self.settings_commit_host(setting, value),
             None if setting.is_plain_text() => {

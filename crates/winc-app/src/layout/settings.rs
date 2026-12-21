@@ -49,6 +49,8 @@ pub struct Section {
 /// 一个设置项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Setting {
+    /// ACP service management.
+    Acp(Acp),
     /// 主题。
     Theme,
     /// 浅色外观时用的主题。
@@ -911,4 +913,24 @@ impl SettingsLayout {
     pub fn title_strip(&self) -> Rect {
         Rect::new(self.card.x, self.card.y, self.card.w, self.header.h)
     }
+}
+
+/// Profile settings for local ACP adapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum Acp {
+    Edit(&'static str, bool),
+    New,
+    Name,
+    Command,
+    Arg(usize),
+    Env(usize),
+    AddArg,
+    AddEnv,
+    Test,
+    Save,
+    Default,
+    Delete,
+    Confirm,
+    Cancel,
 }

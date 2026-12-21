@@ -89,6 +89,12 @@ use agent::draw_agent;
 
 /// 绘制编辑区；差异和日志的点击区域裁剪在编辑区内，包括终端最大化后的零宽、零高区域。
 fn draw_editor(app: &mut App, frame: &mut Frame<'_>) {
+    // 切换到 Agent 或终端时也要清空上一标签的预览命中区，避免拦截点击和滚轮。
+    app.preview.markdown.area = Rect::default();
+    app.preview.pdf.area = Rect::default();
+    app.preview.pdf.page = None;
+    app.preview.pdf.strip = Rect::default();
+
     if app.agent_in_editor() {
         draw_agent(app, frame, true);
     } else if app.editor.active().is_some_and(|doc| doc.terminal) {

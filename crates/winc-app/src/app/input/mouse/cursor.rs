@@ -259,7 +259,7 @@ impl App {
             )
         {
             CursorIcon::ColResize
-        } else if self.conversation.transcript.drag
+        } else if self.pointer.drag == Drag::AgentText
             || (self.pointer.drag == Drag::Field && self.agent_focused())
         {
             CursorIcon::Text

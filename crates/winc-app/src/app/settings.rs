@@ -4,6 +4,7 @@
 //! 再写回 [`winc_config::Config`]。关闭浮层时先离开输入框。
 
 pub(crate) mod about;
+pub(in crate::app) mod acp;
 mod adopt;
 pub(in crate::app) mod app_icon;
 mod card;
@@ -44,6 +45,7 @@ use crate::layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, the
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
 pub struct SettingsState {
+    pub(in crate::app) acp: acp::Editor,
     /// 独立设置窗口所依据的编辑窗口和目录，用于按实际主机检查和安装语言服务器。
     pub(crate) lsp_context: Option<(crate::winc::WindowKey, PathBuf)>,
     /// 上次打开导入菜单时找到的 VS Code 配色主题。
