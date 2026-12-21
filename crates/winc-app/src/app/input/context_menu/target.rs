@@ -5,6 +5,8 @@ use super::*;
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
+    /// Agent 面板的配置、历史或审阅菜单。
+    AgentPanel,
     /// 插件列表顶部的「添加插件」菜单。
     InstallPlugin,
     /// 已安装的插件目录。

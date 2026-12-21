@@ -264,3 +264,55 @@ fn agent_writes_preserve_accepted_hunks_and_detect_conflicts() {
     app.review_change(path.clone(), None, Some(false));
     assert!(app.conversation.changes.contains_key(&path));
 }
+
+#[test]
+fn agent_selectors_use_workspace_menus() {
+    let dir = sample_folder("agent-options");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::ToggleAgent);
+    let c = &mut app.conversation;
+    c.failed = false;
+    c.expanded = false;
+    c.status = winc_i18n::t!("workspace-agent-connected").into();
+    c.session = Some("test".into());
+    c.controls.profile = Some("codex-acp".into());
+    c.controls.profiles = vec!["agy-acp".into(), "codex-acp".into()];
+    c.controls.metadata(r#"{"configOptions":[
+        {"type":"select","category":"model","id":"model","name":"Model","currentValue":"a","options":[{"group":"OpenAI","options":[{"value":"a","name":"GPT-5.4"},{"value":"b","name":"GPT-5.3 Codex"}]}]},
+        {"type":"select","category":"thought_level","id":"reasoning_effort","name":"Reasoning effort","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},
+        {"type":"select","category":"mode","id":"mode","name":"Mode","currentValue":"read-only","options":[{"value":"read-only","name":"Read-only"},{"value":"workspace-write","name":"Workspace access"},{"value":"full","name":"Full access"}]},
+        {"type":"select","category":"collaboration_mode","id":"collaboration_mode","name":"Collaboration mode","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"plan","name":"Plan"}]}
+    ]}"#);
+    shoot_if_asked(&mut app, "agent-ready");
+    let (row, _, _) = app.agent_header(false);
+    click(&mut app, (row.x + 42., row.y + 20.));
+    shoot_if_asked(&mut app, "agent-profiles");
+    assert!(app.popup().is_some());
+    app.dismiss_popup();
+    for (slot, rect) in app
+        .agent_selectors(app.agent_parts(false).1)
+        .into_iter()
+        .enumerate()
+    {
+        click(&mut app, (rect.x + 10., rect.y + 20.));
+        shoot_if_asked(
+            &mut app,
+            ["agent-model", "agent-effort", "agent-access"][slot],
+        );
+        assert!(app.popup().is_some());
+        let commands = menu_commands(&app);
+        assert_eq!(commands.len(), [2, 2, 3][slot]);
+        assert_eq!(
+            commands
+                .iter()
+                .position(|(cmd, _)| app.menu_check(*cmd) == Some(true)),
+            Some([0, 1, 0][slot])
+        );
+        if slot == 2 {
+            app.conversation.controls.metadata(r#"{"configOptions":[{"id":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]}"#);
+            app.poll_agent();
+            assert_eq!(menu_commands(&app).len(), 1);
+        }
+        app.dismiss_popup();
+    }
+}

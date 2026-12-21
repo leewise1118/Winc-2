@@ -1,4 +1,5 @@
 use super::*;
+pub(crate) mod config;
 pub(crate) mod controls;
 mod history;
 mod review;
@@ -47,7 +48,7 @@ pub(crate) struct Conversation {
     pub(crate) busy: bool,
     pub(crate) approval: Option<(std::path::PathBuf, winc_config::AgentProfile)>,
     client: Option<AsyncClient>,
-    pub(in crate::app) session: Option<String>,
+    pub(crate) session: Option<String>,
     resume: Option<String>,
     pub(crate) failed: bool,
     pub(crate) diagnostics: String,
@@ -309,14 +310,16 @@ impl Conversation {
         match event {
             Event::Incoming(line) => self.incoming(&line),
             Event::Metadata(data) => self.controls.metadata(&data),
-            Event::Setting(id, error) => {
+            Event::Setting(id, result) => {
                 if self.controls.pending.as_ref().is_some_and(|p| p.0 == id)
-                    && let Some((_, model, value)) = self.controls.pending.take()
+                    && let Some((_, key, value)) = self.controls.pending.take()
                 {
-                    if let Some(error) = error {
-                        self.status = error
-                    } else {
-                        self.controls.current[model as usize] = value
+                    match result {
+                        Ok(data) => {
+                            self.controls.confirm(key, value, &data);
+                            self.status = winc_i18n::t!("workspace-agent-updated").into();
+                        }
+                        Err(error) => self.status = error,
                     }
                 }
             }
@@ -602,7 +605,8 @@ impl App {
             c.controls.settings.clear();
             c.controls.commands.clear();
             c.controls.plan.clear();
-            c.controls.current = Default::default();
+            c.controls.legacy.clear();
+            c.controls.menu.clear();
             c.tools.clear();
             c.buttons.clear();
             c.resume = c.session.take().or(c.resume.take());
@@ -730,6 +734,7 @@ impl App {
                 }
             }
         }
+        self.refresh_agent_menu();
         self.request_redraw();
     }
     pub(in crate::app) fn agent_submit(&mut self) {
@@ -756,7 +761,7 @@ impl App {
             }
             _ => {}
         }
-        if self.conversation.controls.readonly {
+        if self.conversation.controls.readonly || self.conversation.controls.pending.is_some() {
             return;
         }
         let blocks = match self.agent_context() {
@@ -820,6 +825,26 @@ impl App {
         }
         bars
     }
+    pub(crate) fn agent_selectors(&self, input: Rect) -> [Rect; 3] {
+        let x = input.x + 5.;
+        let width = (input.w - 10.).max(0.);
+        let bounds = [0., 0.40, 0.66, 1.];
+        std::array::from_fn(|i| {
+            Rect::new(
+                x + width * bounds[i],
+                input.y + input.h + 1.,
+                width * (bounds[i + 1] - bounds[i]),
+                46.,
+            )
+        })
+    }
+    pub(crate) fn agent_popup(&self, log: Rect) -> Rect {
+        let menu = &self.conversation.controls;
+        let width = log.w.min(320.);
+        let rows = menu.menu.len().min(9).min(((log.h - 18.) / 32.) as usize);
+        let h = (rows as f32 * 32. + 10.).min(log.h);
+        Rect::new(log.x, log.y + log.h - h - 3., width, h)
+    }
     pub(crate) fn agent_parts(&self, editor: bool) -> (Rect, Rect, Rect) {
         let (row, _, _) = self.agent_header(editor);
         let area = if editor {
@@ -829,8 +854,8 @@ impl App {
         };
         let bottom = area.y + area.h;
         let input =
-            Rect::new(area.x + 8., bottom - 110., (area.w - 16.).max(0.), 68.).intersect(area);
-        let button = Rect::new(area.right() - 88., bottom - 36., 80., 28.).intersect(area);
+            Rect::new(area.x + 8., bottom - 158., (area.w - 16.).max(0.), 60.).intersect(area);
+        let button = Rect::new(area.right() - 84., bottom - 43., 68., 28.).intersect(area);
         let log = Rect::new(
             area.x + 8.,
             row.y + row.h,
@@ -838,7 +863,7 @@ impl App {
             (input.y
                 - row.y
                 - row.h
-                - 4.
+                - 8.
                 - 24. * (self.conversation.chips.len() + self.conversation.extra.len()) as f32
                 - self.conversation.bar_height())
             .max(0.),
@@ -929,4 +954,27 @@ fn agent_updates_replace_commands_and_merge_tool_progress() {
     assert!(!c.messages[0].1.contains("progress"));
     c.choose("", 0);
     assert!(c.messages[0].1.contains("progress"));
+}
+
+#[test]
+fn agent_config_updates_are_authoritative() {
+    use config::Key;
+    let mut c = Conversation::default();
+    c.receive(Event::Metadata(r#"{"models":{"currentModelId":"old","availableModels":[{"modelId":"old"}]},"modes":{"currentModeId":"default","availableModes":[{"id":"default"}]},"configOptions":[{"id":"provider-model","type":"select","category":"model","currentValue":"a","options":[{"value":"a"},{"value":"b"}]}]}"#.into()));
+    assert_eq!(c.controls.settings.len(), 2);
+    assert_eq!(c.controls.primary(2).unwrap().key, Key::Mode);
+    let key = Key::Config("provider-model".into());
+    c.controls.pending = Some((4, key.clone(), "b".into()));
+    c.receive(Event::Setting(5, Ok("{}".into())));
+    assert!(c.controls.pending.is_some());
+    c.receive(Event::Setting(4, Err("denied".into())));
+    assert_eq!(c.status, "denied");
+    assert_eq!(c.controls.primary(0).unwrap().label(), "a");
+    c.controls.pending = Some((6, key, "b".into()));
+    c.receive(Event::Setting(6,Ok(r#"{"configOptions":[{"id":"provider-model","type":"select","category":"model","currentValue":"b","options":[{"value":"b"}]},{"id":"reasoning_effort","type":"select","currentValue":"low","options":[{"value":"low"}]}]}"#.into())));
+    assert_eq!(c.controls.primary(0).unwrap().label(), "b");
+    assert_eq!(c.controls.primary(1).unwrap().current, "low");
+    c.incoming(r#"{"method":"session/update","params":{"update":{"sessionUpdate":"config_option_update","configOptions":[]}}}"#);
+    assert!(c.controls.primary(1).is_none());
+    assert_eq!(c.controls.primary(0).unwrap().key, Key::Model);
 }

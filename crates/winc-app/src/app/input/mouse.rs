@@ -208,12 +208,13 @@ impl App {
                 MouseScrollDelta::LineDelta(_, v) => v * 45.,
                 MouseScrollDelta::PixelDelta(d) => d.y as f32,
             };
+            let visible = ((self.agent_parts(editor).0.h - 18.) / 32.).clamp(1., 9.) as usize;
             let menu = &mut self.conversation.controls;
             if !menu.menu.is_empty() {
                 menu.page = if dy > 0. {
                     menu.page.saturating_sub(1)
                 } else {
-                    (menu.page + 1).min(menu.menu.len() - 1)
+                    (menu.page + 1).min(menu.menu.len().saturating_sub(visible))
                 };
                 self.request_redraw();
                 return;

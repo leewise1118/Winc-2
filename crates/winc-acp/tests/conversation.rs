@@ -73,7 +73,27 @@ fn run_mock_agent() {
 
     while let Some(msg) = read() {
         let method = msg.get("method").and_then(Json::as_str).unwrap_or("");
-        if method == "session/prompt" {
+        if method == "session/set_config_option" {
+            let params = msg.get("params").unwrap();
+            assert_eq!(
+                params.get("sessionId").and_then(Json::as_str),
+                Some("sess-1")
+            );
+            assert_eq!(
+                params.get("configId").and_then(Json::as_str),
+                Some("reasoning_effort")
+            );
+            let id = msg.get("id").unwrap().compact();
+            let result = match params.get("value").and_then(Json::as_str) {
+                Some("high") => {
+                    r#""result":{"configOptions":[{"id":"reasoning_effort","currentValue":"high"}]}"#
+                }
+                Some("unsupported") => r#""error":{"code":-32602,"message":"unsupported effort"}"#,
+                _ => panic!("unexpected value"),
+            };
+            writeln!(out, r#"{{"jsonrpc":"2.0","id":{id},{result}}}"#).unwrap();
+            out.flush().unwrap();
+        } else if method == "session/prompt" {
             let id = msg.get("id").and_then(Json::as_number).unwrap() as u64;
             let text = msg
                 .get("params")
@@ -209,6 +229,22 @@ fn main() {
         winc_acp::Event::Connected { session_id } if session_id == "sess-1"
     )));
 
+    for value in ["high", "unsupported"] {
+        let id = client
+            .set_config_option("sess-1", "reasoning_effort", value)
+            .unwrap();
+        wait_events(&client, |events| {
+            events.iter().any(|event| match event {
+                winc_acp::Event::Setting(n, Ok(data)) => {
+                    *n == id && value == "high" && data.contains("configOptions")
+                }
+                winc_acp::Event::Setting(n, Err(error)) => {
+                    *n == id && value == "unsupported" && error == "unsupported effort"
+                }
+                _ => false,
+            })
+        });
+    }
     // First turn: chunked streaming response.
     client.prompt("world").unwrap();
     let turn1 = wait_events(&client, |ev| {

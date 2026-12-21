@@ -207,6 +207,7 @@ impl App {
             return;
         }
         let entries = match &target {
+            MenuTarget::AgentPanel => self.agent_menu_entries(),
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {
                     Task::Format => &self.settings.listed.format,
@@ -1272,7 +1273,9 @@ impl App {
     pub(in crate::app) fn open_project_menu(&mut self) {
         self.git_discover();
         self.git_scan_repositories();
-        let Some(hit) = self.project_header_hit() else { return };
+        let Some(hit) = self.project_header_hit() else {
+            return;
+        };
         self.open_button_menu(MenuButton::Project, MenuTarget::Project, menu_below(hit));
     }
 

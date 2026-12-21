@@ -1,9 +1,12 @@
+use super::config::{Key, Setting};
 use super::*;
+use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget, menu_below};
 use std::path::PathBuf;
 #[derive(Clone)]
 pub(crate) enum Choice {
     Profile(String),
-    Setting(bool, String),
+    Options(Key),
+    Setting(Key, String),
     Command(String),
     File(PathBuf),
     Reference(String),
@@ -19,12 +22,16 @@ pub(crate) enum Choice {
 pub(crate) struct Controls {
     pub(crate) menu: Vec<(String, Choice)>,
     pub(crate) page: usize,
+    // 菜单显示期间可能收到新的 ACP 配置；编号只解释为弹出时的选项。
+    pub(in crate::app) popup: Vec<(String, Choice)>,
+    anchor: Option<Rect>,
+    pub(super) refresh_menu: bool,
     pub(crate) profile: Option<String>,
     pub(crate) profiles: Vec<String>,
     pub(crate) commands: Vec<String>,
-    pub(crate) settings: Vec<(String, bool, String)>,
-    pub(crate) current: [String; 2],
-    pub(crate) pending: Option<(u64, bool, String)>,
+    pub(crate) settings: Vec<Setting>,
+    pub(super) legacy: Vec<Setting>,
+    pub(crate) pending: Option<(u64, Key, String)>,
     pub(crate) follow: bool,
     pub(crate) plan: Vec<String>,
     pub(crate) plan_open: bool,
@@ -32,46 +39,6 @@ pub(crate) struct Controls {
     pub(crate) query: String,
 }
 impl Controls {
-    pub(super) fn metadata(&mut self, s: &str) {
-        self.settings.clear();
-        self.current = Default::default();
-        let Some(data) = Json::parse(s) else { return };
-        for (model, group, options, current, id) in [
-            (false, "modes", "availableModes", "currentModeId", "id"),
-            (
-                true,
-                "models",
-                "availableModels",
-                "currentModelId",
-                "modelId",
-            ),
-        ] {
-            let Some(config) = data.get(group) else {
-                continue;
-            };
-            self.current[model as usize] = config
-                .get(current)
-                .and_then(Json::as_str)
-                .unwrap_or_default()
-                .into();
-            for item in config
-                .get(options)
-                .and_then(Json::as_array)
-                .unwrap_or_default()
-            {
-                if let Some(key) = item.get(id).and_then(Json::as_str) {
-                    self.settings.push((
-                        item.get("name")
-                            .and_then(Json::as_str)
-                            .unwrap_or(key)
-                            .into(),
-                        model,
-                        key.into(),
-                    ));
-                }
-            }
-        }
-    }
     pub(super) fn update(&mut self, u: &Json) {
         match u.get("sessionUpdate").and_then(Json::as_str) {
             Some("available_commands_update") => {
@@ -84,9 +51,10 @@ impl Controls {
                     .filter_map(|v| Some(format!("/{}", v.get("name")?.as_str()?)))
                     .collect()
             }
+            Some("config_option_update") => self.config_update(u),
             Some("current_mode_update") => {
                 if let Some(id) = u.get("currentModeId").and_then(Json::as_str) {
-                    self.current[0] = id.into()
+                    self.mode_update(id)
                 }
             }
             Some("plan") => {
@@ -107,12 +75,9 @@ impl Controls {
             _ => {}
         }
     }
-    pub(crate) fn toggle(&mut self) {
+    pub(crate) fn profile_menu(&mut self) {
         self.page = 0;
-        if !self.menu.is_empty() {
-            self.menu.clear();
-            return;
-        }
+        self.menu.clear();
         self.menu.push((
             winc_i18n::t!("workspace-agent-history").into(),
             Choice::History,
@@ -132,39 +97,97 @@ impl Controls {
             .into(),
             Choice::Follow,
         ));
-        for name in &self.profiles {
-            self.menu.push((
-                format!(
-                    "{} Agent · {name}",
-                    if Some(name) == self.profile.as_ref() {
-                        "✓"
-                    } else {
-                        " "
-                    }
-                ),
-                Choice::Profile(name.clone()),
-            ));
-        }
-        for (name, model, id) in &self.settings {
-            let kind = if *model {
-                winc_i18n::t!("workspace-agent-model")
-            } else {
-                winc_i18n::t!("workspace-agent-mode")
-            };
-            let check = if self.current[*model as usize] == *id {
-                "✓"
-            } else {
-                " "
-            };
-            self.menu.push((
-                format!("{check} {kind} · {name}"),
-                Choice::Setting(*model, id.clone()),
-            ));
+        self.menu.extend(
+            self.profiles
+                .iter()
+                .map(|name| (name.clone(), Choice::Profile(name.clone()))),
+        );
+        for setting in &self.settings {
+            if setting
+                .slot()
+                .and_then(|slot| self.primary(slot))
+                .is_none_or(|s| s.key != setting.key)
+            {
+                self.menu.push((
+                    format!("{}  \u{b7}  {}", setting.name, setting.label()),
+                    Choice::Options(setting.key.clone()),
+                ));
+            }
         }
     }
 }
 
 impl App {
+    pub(in crate::app) fn show_agent_menu(&mut self, anchor: Rect) {
+        let controls = &mut self.conversation.controls;
+        if controls.menu.is_empty() {
+            return;
+        }
+        controls.popup = std::mem::take(&mut controls.menu);
+        controls.anchor = Some(anchor);
+        self.open_context_menu(MenuTarget::AgentPanel, menu_below(anchor));
+        self.align_popup(anchor.x + 10., Some((anchor.y, anchor.y + anchor.h)));
+    }
+    pub(super) fn refresh_agent_menu(&mut self) {
+        let controls = &mut self.conversation.controls;
+        if !std::mem::take(&mut controls.refresh_menu)
+            || !self
+                .overlays
+                .context_menu
+                .as_ref()
+                .is_some_and(|m| m.target == MenuTarget::AgentPanel && m.popup.is_some())
+        {
+            return;
+        }
+        match controls.popup.first().map(|(_, item)| item) {
+            Some(Choice::Setting(key, _)) => controls.open_options(&key.clone()),
+            Some(Choice::History) => controls.profile_menu(),
+            _ => return,
+        }
+        controls.popup = std::mem::take(&mut controls.menu);
+        if controls.popup.is_empty() {
+            self.dismiss_popup();
+            return;
+        }
+        let entries = self.agent_menu_entries();
+        let rows = self.popup_rows(&entries, crate::keymap::Context::Other, &mut 0);
+        if let Some(open) = self.overlays.context_menu.as_mut()
+            && let Some(popup) = open.popup.as_mut()
+        {
+            open.entries = entries;
+            popup.replace_rows(rows);
+        }
+    }
+    pub(in crate::app) fn agent_menu_entries(&self) -> Vec<MenuEntry> {
+        let mut entries = vec![];
+        let mut group = None;
+        for (i, (_, choice)) in self.conversation.controls.popup.iter().enumerate() {
+            let next = match choice {
+                Choice::Profile(_) => 1,
+                Choice::Options(_) => 2,
+                _ => 0,
+            };
+            if group.is_some_and(|g| g != next) {
+                entries.push(MenuEntry::Separator)
+            }
+            group = Some(next);
+            entries.push(MenuEntry::Item(MenuCommand::AgentChoice(i), true));
+        }
+        entries
+    }
+    pub(in crate::app) fn run_agent_menu(&mut self, index: usize) {
+        let controls = &mut self.conversation.controls;
+        let Some((_, choice)) = std::mem::take(&mut controls.popup).into_iter().nth(index) else {
+            return;
+        };
+        let anchor = controls.anchor.take();
+        let submenu = matches!(choice, Choice::History | Choice::Options(_));
+        self.agent_choice(choice);
+        if submenu && let Some(rect) = anchor {
+            self.show_agent_menu(rect)
+        }
+    }
+
     pub(in crate::app) fn agent_choice(&mut self, item: Choice) {
         let c = &mut self.conversation;
         c.controls.menu.clear();
@@ -179,12 +202,23 @@ impl App {
                     self.restart_agent(true);
                 }
             }
-            Choice::Setting(model, id) => {
+            Choice::Options(key) => c.controls.open_options(&key),
+            Choice::Setting(key, id) => {
                 if let (Some(client), Some(sid), None) =
                     (&c.client, &c.session, &c.controls.pending)
+                    && c.controls.settings.iter().any(|s| {
+                        s.key == key && s.current != id && s.values.iter().any(|v| v.0 == id)
+                    })
                 {
-                    match client.set_option(sid, model, &id) {
-                        Ok(n) => c.controls.pending = Some((n, model, id)),
+                    let result = match &key {
+                        Key::Config(name) => client.set_config_option(sid, name, &id),
+                        Key::Model | Key::Mode => client.set_option(sid, key == Key::Model, &id),
+                    };
+                    match result {
+                        Ok(n) => {
+                            c.controls.pending = Some((n, key, id));
+                            c.status = winc_i18n::t!("workspace-agent-updating").into()
+                        }
                         Err(e) => c.status = e.to_string(),
                     }
                 }

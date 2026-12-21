@@ -108,8 +108,8 @@ impl App {
         } else {
             crate::theme::TOP_BAR_END
         };
-        let row = Rect::new(area.x, y, area.w, 32.0).intersect(area);
-        let button = |offset| Rect::new(row.right() - offset, y, 32.0, 32.0).intersect(row);
+        let row = Rect::new(area.x, y, area.w, 40.0).intersect(area);
+        let button = |offset| Rect::new(row.right() - offset, y + 4., 32.0, 32.0).intersect(row);
         let (move_button, split) = if editor {
             (button(32.0), button(64.0))
         } else {
@@ -120,13 +120,15 @@ impl App {
 
     pub(in crate::app) fn click_agent(&mut self, editor: bool, x: f32, y: f32) {
         let (row, move_button, split) = self.agent_header(editor);
-        if row.contains(x, y) && x >= row.x + 66. && x < row.x + 110. && x < row.right() - 64. {
-            self.restart_agent(true);
-            return;
-        }
-        if row.contains(x, y) && x >= row.x + 110. && x < row.right() - 64. {
-            self.conversation.controls.toggle();
-            self.request_redraw();
+        if row.contains(x, y) && x < row.right() - 64. {
+            if x >= row.right() - 120. {
+                self.restart_agent(true);
+            } else {
+                self.set_focus(if editor { Focus::Editor } else { Focus::Agent });
+                self.conversation.controls.profile_menu();
+                self.show_agent_menu(Rect::new(row.x + 8., row.y, (row.w - 130.).max(0.), row.h));
+                self.request_redraw();
+            }
             return;
         }
         if move_button.contains(x, y) {
@@ -140,14 +142,38 @@ impl App {
         } else {
             self.set_focus(if editor { Focus::Editor } else { Focus::Agent });
             let (log, input, send) = self.agent_parts(editor);
+            if let Some((slot, rect)) = self
+                .agent_selectors(input)
+                .into_iter()
+                .enumerate()
+                .find(|(_, r)| r.contains(x, y))
+            {
+                let controls = &mut self.conversation.controls;
+                if let Some(key) = controls.primary(slot).map(|s| s.key.clone())
+                    && controls.pending.is_none()
+                    && !controls.readonly
+                    && !self.conversation.failed
+                {
+                    controls.open_options(&key);
+                    self.show_agent_menu(rect);
+                }
+                return;
+            }
             if input.contains(x, y) {
+                self.conversation.controls.menu.clear();
                 self.conversation.transcript.selection = None;
                 self.click_field(x, y);
                 self.request_redraw();
                 return;
             }
             if log.contains(x, y) && !self.conversation.controls.menu.is_empty() {
-                let n = self.conversation.controls.page + ((y - log.y) / 26.) as usize;
+                let popup = self.agent_popup(log).inset(5., 5.);
+                if !popup.contains(x, y) {
+                    self.conversation.controls.menu.clear();
+                    self.request_redraw();
+                    return;
+                }
+                let n = self.conversation.controls.page + ((y - popup.y) / 32.) as usize;
                 if let Some((_, choice)) = self.conversation.controls.menu.get(n).cloned() {
                     self.agent_choice(choice)
                 } else {
@@ -175,6 +201,7 @@ impl App {
                     .cloned()
                 {
                     self.agent_choice(choice);
+                    self.show_agent_menu(Rect::new(log.x, log.y + log.h, log.w, 24.));
                     return;
                 }
             }

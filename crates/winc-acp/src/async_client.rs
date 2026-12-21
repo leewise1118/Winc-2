@@ -22,7 +22,7 @@ pub enum Event {
     /// Session metadata returned by new/load.
     Metadata(String),
     /// Response to a session setting change.
-    Setting(u64, Option<String>),
+    Setting(u64, Result<String, String>),
     /// Handshake and `session/new` succeeded.
     Connected {
         /// Negotiated ACP session identifier.
@@ -188,6 +188,25 @@ impl AsyncClient {
         self.tx
             .send(Outbound::Prompt { id, blocks })
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP worker closed"))?;
+        Ok(id)
+    }
+
+    /// Set an advertised ACP select option, retaining provider-defined ids.
+    /// # Errors
+    /// Returns an error when the connection has closed.
+    pub fn set_config_option(&self, session: &str, config: &str, value: &str) -> io::Result<u64> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let [sid, key, value] = [session, config, value].map(|s| {
+            let mut out = String::new();
+            json::string(&mut out, s);
+            out
+        });
+        let frame = format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"session/set_config_option","params":{{"sessionId":{sid},"configId":{key},"value":{value}}}}}"#
+        );
+        self.tx
+            .send(Outbound::Frame(frame))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
         Ok(id)
     }
 
@@ -613,7 +632,16 @@ fn handle_incoming_line(
         if id != active {
             inbox.push(Event::Setting(
                 id,
-                msg.field("error").map(|e| e.0.to_owned()),
+                if let Some(error) = msg.field("error") {
+                    Err(error
+                        .field("message")
+                        .and_then(|m| m.text())
+                        .unwrap_or_else(|| error.0.to_owned()))
+                } else {
+                    msg.field("result")
+                        .map(|r| r.0.to_owned())
+                        .ok_or_else(|| "Missing ACP result".to_owned())
+                },
             ));
             return;
         }

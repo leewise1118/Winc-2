@@ -218,6 +218,11 @@ impl App {
                     == Some(&self.config.language.unwrap_or_default())
             }
             MenuCommand::NamedTheme(dark, i) => self.theme_slot(dark) == i,
+            MenuCommand::AgentChoice(index) => {
+                let controls = &self.conversation.controls;
+                let item = &controls.popup.get(index)?.1;
+                controls.selected(item)
+            }
             MenuCommand::PluginChoice(index) => match target {
                 Some(MenuTarget::PluginChoice(row)) => self
                     .plugin_setting(*row)
