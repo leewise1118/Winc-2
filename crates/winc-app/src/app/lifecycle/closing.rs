@@ -520,6 +520,7 @@ impl App {
     }
 
     fn remove_all_tabs(&mut self) {
+        self.save_agent_panel();
         // 各窗格的文档都关掉：先合并成一个窗格。
         self.unsplit_editor();
         let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();

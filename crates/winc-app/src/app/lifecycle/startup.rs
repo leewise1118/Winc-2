@@ -156,6 +156,8 @@ impl App {
             wallpaper: Default::default(),
             key_path: Default::default(),
             conversation: Default::default(),
+            agent_sessions: Vec::new(),
+            agent_sidebar: Default::default(),
             panels: crate::app::workspace::Panels {
                 tree: Default::default(),
                 sidebar: workspace::Sidebar {

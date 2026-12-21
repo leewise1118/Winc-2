@@ -17,7 +17,7 @@ use crate::app::{App, Focus};
 mod block;
 use block::{has_toggles, lay_block, live_raw, with_cx};
 
-pub(crate) fn agent_block(
+pub(crate) fn embedded_block(
     app: &mut App,
     frame: &mut Frame<'_>,
     key: Key,

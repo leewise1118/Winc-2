@@ -115,6 +115,7 @@ impl Controls {
                 .any(|s| s.key == *key && s.current == *id),
             Choice::Profile(name) => self.profile.as_ref() == Some(name),
             Choice::Follow => self.follow,
+            Choice::FollowBackground(_, on) => *on,
             _ => false,
         }
     }

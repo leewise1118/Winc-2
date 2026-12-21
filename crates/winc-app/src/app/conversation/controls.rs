@@ -4,13 +4,42 @@ use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget, menu_b
 use std::path::PathBuf;
 #[derive(Clone)]
 pub(crate) enum Choice {
+    Detail(Detail),
     Profile(String),
     Options(Key),
     Setting(Key, String),
     Command(String),
     File(PathBuf),
     Reference(String),
+    Snapshot(String, String),
+    GitDiff,
+    Symbol(Chip),
+    Preview(usize, usize),
+    Jump(PathBuf, usize),
     Follow,
+    Sessions,
+    OpenSession(usize),
+    CopyText(String),
+    PasteInput,
+    Switch(usize),
+    Archive,
+    Archived,
+    New,
+    Worktree(PathBuf),
+    GitAction(crate::keymap::Action),
+    Queue,
+    Continue,
+    Steer(usize),
+    Queued(usize, bool),
+    Stop,
+    Bottom,
+    Latest,
+    Export(usize),
+    FollowBackground(usize, bool),
+    StopBackground(usize),
+    ShowArchived,
+    Compact,
+    Usage(usize),
     History,
     Resume,
     Record(Json),
@@ -78,37 +107,20 @@ impl Controls {
     pub(crate) fn profile_menu(&mut self) {
         self.page = 0;
         self.menu.clear();
-        self.menu.push((
-            winc_i18n::t!("workspace-agent-history").into(),
-            Choice::History,
-        ));
-        if self.readonly {
-            self.menu.push((
-                winc_i18n::t!("workspace-agent-resume").into(),
-                Choice::Resume,
-            ))
-        }
-        self.menu.push((
-            if self.follow {
-                winc_i18n::t!("workspace-agent-follow-on")
-            } else {
-                winc_i18n::t!("workspace-agent-follow-off")
-            }
-            .into(),
-            Choice::Follow,
-        ));
         self.menu.extend(
             self.profiles
                 .iter()
                 .map(|name| (name.clone(), Choice::Profile(name.clone()))),
         );
+    }
+    pub(super) fn extra_options(&self, items: &mut Vec<(String, Choice)>) {
         for setting in &self.settings {
             if setting
                 .slot()
                 .and_then(|slot| self.primary(slot))
                 .is_none_or(|s| s.key != setting.key)
             {
-                self.menu.push((
+                items.push((
                     format!("{}  \u{b7}  {}", setting.name, setting.label()),
                     Choice::Options(setting.key.clone()),
                 ));
@@ -118,6 +130,64 @@ impl Controls {
 }
 
 impl App {
+    pub(in crate::app) fn agent_context_menu(
+        &mut self,
+        hit: crate::app::workspace::AgentHit,
+        x: f32,
+        y: f32,
+    ) {
+        use crate::app::workspace::AgentHit;
+        use winc_i18n::t;
+        let editor = self.agent_in_editor();
+        self.set_focus(if editor { Focus::Editor } else { Focus::Agent });
+        let mut items = Vec::new();
+        let list = self
+            .session_panel(editor)
+            .is_some_and(|(r, _)| r.contains(x, y));
+        if list {
+            if let AgentHit::SessionRow(i) = hit {
+                let (_, title) = self.session_label(i);
+                if i != 0 || self.agent_sidebar.archived {
+                    items.push((t!("workspace-agent-open").into(), Choice::OpenSession(i)));
+                }
+                self.session_actions(i, title, &mut items);
+            } else {
+                self.session_menu();
+                items = std::mem::take(&mut self.conversation.controls.menu);
+            }
+        } else if hit == AgentHit::Input {
+            self.conversation.transcript.selection = None;
+            let text = self.conversation.input.selected_text();
+            if !text.is_empty() {
+                items.push((
+                    t!("workspace-agent-copy").into(),
+                    Choice::CopyText(text.to_owned()),
+                ));
+            }
+            items.push((t!("cmd-paste").into(), Choice::PasteInput));
+        } else if self.agent_parts(editor).0.contains(x, y) {
+            let t = &self.conversation.transcript;
+            if let Some(text) = t.selected() {
+                items.push((t!("workspace-agent-copy").into(), Choice::CopyText(text)));
+            } else if let Some(at) = t.at(x, y) {
+                let i = t.ends.partition_point(|end| end.chars <= at);
+                if let Some((_, text)) = self.conversation.messages.get(i) {
+                    items.push((
+                        t!("workspace-agent-copy").into(),
+                        Choice::CopyText(text.clone()),
+                    ));
+                }
+            }
+        }
+        if !items.is_empty() {
+            let controls = &mut self.conversation.controls;
+            controls.menu.clear();
+            controls.popup = items;
+            controls.anchor = Some(Rect::new(x, y, 1., 1.));
+            self.open_context_menu(MenuTarget::AgentPanel, (x, y));
+        }
+    }
+
     pub(in crate::app) fn show_agent_menu(&mut self, anchor: Rect) {
         let controls = &mut self.conversation.controls;
         if controls.menu.is_empty() {
@@ -141,7 +211,7 @@ impl App {
         }
         match controls.popup.first().map(|(_, item)| item) {
             Some(Choice::Setting(key, _)) => controls.open_options(&key.clone()),
-            Some(Choice::History) => controls.profile_menu(),
+            Some(Choice::Profile(_)) => controls.profile_menu(),
             _ => return,
         }
         controls.popup = std::mem::take(&mut controls.menu);
@@ -163,7 +233,14 @@ impl App {
         let mut group = None;
         for (i, (_, choice)) in self.conversation.controls.popup.iter().enumerate() {
             let next = match choice {
-                Choice::Profile(_) => 1,
+                Choice::Detail(_) => 6,
+                Choice::Profile(_) | Choice::GitAction(_) | Choice::Worktree(_) => 1,
+                Choice::CopyText(_) | Choice::Export(_) => 3,
+                Choice::Usage(_)
+                | Choice::Compact
+                | Choice::Follow
+                | Choice::FollowBackground(..) => 4,
+                Choice::Stop | Choice::StopBackground(_) | Choice::Archive => 5,
                 Choice::Options(_) => 2,
                 _ => 0,
             };
@@ -181,7 +258,10 @@ impl App {
             return;
         };
         let anchor = controls.anchor.take();
-        let submenu = matches!(choice, Choice::History | Choice::Options(_));
+        let submenu = matches!(
+            choice,
+            Choice::History | Choice::Archived | Choice::Options(_)
+        );
         self.agent_choice(choice);
         if submenu && let Some(rect) = anchor {
             self.show_agent_menu(rect)
@@ -193,8 +273,97 @@ impl App {
         c.controls.menu.clear();
         c.controls.page = 0;
         match item {
+            Choice::Detail(mode) => {
+                self.agent_sidebar.detail = mode;
+                for c in std::iter::once(&mut self.conversation).chain(&mut self.agent_sessions) {
+                    c.open_groups.clear();
+                    for tool in c.tools.values_mut().filter(|t| !t.reasoning) {
+                        tool.toggled = false;
+                    }
+                    c.transcript.blocks.clear();
+                    c.transcript.selection = None;
+                }
+                self.save_agent_panel();
+                self.request_redraw();
+            }
+            Choice::Sessions => self.show_sessions(false),
+            Choice::CopyText(text) => self.set_clipboard(text, false),
+            Choice::PasteInput => self.paste(),
+            Choice::OpenSession(i) => {
+                if i < self.session_count() {
+                    let overlay = self
+                        .session_panel(self.agent_in_editor())
+                        .is_some_and(|(_, overlay)| overlay);
+                    self.select_session_row(i, overlay);
+                }
+            }
+            Choice::New => self.new_parallel(),
+            Choice::Switch(i) => self.switch_session(i),
+            Choice::Archive => self.archive_session(),
+            Choice::Archived => c.history_filter("", true),
+            Choice::Worktree(path) => {
+                if self.git.worktrees.iter().any(|w| w.path == path) {
+                    self.open_in_new_window(&path)
+                }
+            }
+            Choice::GitAction(a) => {
+                self.run_action(a);
+            }
+            Choice::ShowArchived => self.show_sessions(true),
+            Choice::FollowBackground(i, _) => {
+                if let Some(other) = self.agent_sessions.get_mut(i) {
+                    other.controls.follow = !other.controls.follow;
+                    other.followed = None;
+                }
+            }
+            Choice::StopBackground(i) => {
+                if let Some(other) = self.agent_sessions.get_mut(i) {
+                    other.stop();
+                }
+            }
+            Choice::Usage(i) => {
+                let label = self
+                    .live_session(i)
+                    .and_then(|session| session.usage)
+                    .map_or_else(
+                        || winc_i18n::t!("workspace-agent-unsupported").to_string(),
+                        |(used, size)| format!("{used} / {size} tokens"),
+                    );
+                self.flash(label)
+            }
+            Choice::Compact => {
+                if c.input.text().is_empty() && c.chips.is_empty() && c.extra.is_empty() {
+                    c.input.insert("/compact");
+                    self.agent_submit()
+                } else {
+                    self.flash(winc_i18n::t!("workspace-agent-empty-draft"))
+                }
+            }
+            Choice::Steer(id) => c.steer_prompt(id),
+            Choice::Continue => {
+                c.steer_failed = None;
+                c.stopping = false;
+                c.send_next()
+            }
+            Choice::Queue => c.queue_menu(),
+            Choice::Stop => c.stop(),
+            Choice::Queued(i, edit) => c.manage_queue(i, edit),
+            Choice::Bottom => c.transcript.scroll = None,
+            Choice::Latest => {
+                c.transcript.scroll = (c.transcript.last_prompt < c.transcript.max)
+                    .then_some(c.transcript.last_prompt)
+            }
+            Choice::Export(i) => {
+                if let Some(body) = self.session_markdown(i) {
+                    self.set_clipboard(body, false);
+                }
+            }
             Choice::Profile(name) => {
                 if c.controls.profile.as_ref() != Some(&name) {
+                    if c.busy || !c.queue.is_empty() || c.draft() {
+                        self.flash(winc_i18n::t!("workspace-agent-busy-session"));
+                        return;
+                    }
                     c.archive();
                     c.session = None;
                     c.resume = None;
@@ -223,7 +392,21 @@ impl App {
                     }
                 }
             }
-            Choice::Follow => c.controls.follow = !c.controls.follow,
+            Choice::Preview(row, i) => self.preview_patch(row, i),
+            Choice::Jump(path, line) => self.agent_jump(&path.to_string_lossy(), line),
+            Choice::Follow => {
+                c.controls.follow = !c.controls.follow;
+                c.followed = None;
+                if c.controls.follow {
+                    c.destination = c
+                        .tools
+                        .values()
+                        .filter(|t| !t.locations.is_empty())
+                        .max_by_key(|t| t.row)
+                        .and_then(|t| t.locations.last().cloned());
+                    self.follow_activity();
+                }
+            }
             Choice::Plan => c.controls.plan_open = !c.controls.plan_open,
             Choice::Command(s) => {
                 if s.starts_with('@') {
@@ -235,15 +418,32 @@ impl App {
                 }
             }
             Choice::File(path) => {
-                c.chips.push(Chip { path, range: None });
+                c.chips.push(Chip {
+                    path,
+                    range: None,
+                    png: None,
+                });
                 c.remove_mention();
+            }
+            Choice::Symbol(chip) => {
+                c.chips.push(chip);
+                c.remove_mention();
+            }
+            Choice::Snapshot(name, body) => {
+                c.refs.insert(name.clone(), body);
+                c.extra.push(name);
+                c.remove_mention()
+            }
+            Choice::GitDiff => {
+                c.remove_mention();
+                self.attach_patch()
             }
             Choice::Reference(label) => {
                 c.extra.push(label);
                 c.remove_mention();
             }
             Choice::History => c.history(),
-            Choice::Record(record) => c.browse(&record),
+            Choice::Record(record) => self.open_record(&record),
             Choice::Resume => self.restart_agent(false),
             Choice::Review => c.review_menu(),
             Choice::Change(path, hunk, accept) => self.review_change(path, hunk, accept),
@@ -269,7 +469,7 @@ impl App {
         c.controls.page = 0;
         c.controls.menu.clear();
         if query.starts_with('/') {
-            for cmd in ["/new", "/clear"]
+            for cmd in ["/new", "/clear", "/history"]
                 .into_iter()
                 .chain(c.controls.commands.iter().map(String::as_str))
             {
@@ -281,6 +481,10 @@ impl App {
             }
         } else if let Some(mention) = query.strip_prefix('@') {
             for kind in [
+                "@symbol",
+                "@git",
+                "@image",
+                "@thread",
                 "@diagnostics",
                 "@diagnostics:current",
                 "@terminal",
@@ -288,7 +492,10 @@ impl App {
                 "@file",
             ] {
                 if kind.starts_with(query) {
-                    let action = if matches!(kind, "@folder" | "@file") {
+                    let action = if kind == "@git" {
+                        Choice::GitDiff
+                    } else if matches!(kind, "@folder" | "@file" | "@thread" | "@image" | "@symbol")
+                    {
                         Choice::Command(format!("{kind}:"))
                     } else {
                         Choice::Reference(kind.into())
@@ -298,6 +505,15 @@ impl App {
             }
             let folders = query.starts_with("@folder:");
             let filter = query.split_once(':').map_or(mention, |v| v.1).to_owned();
+            if query.starts_with("@thread:") {
+                c.thread_refs(&filter);
+                return;
+            }
+            if query.starts_with("@symbol:") {
+                self.symbol_refs(&filter);
+                return;
+            }
+            let images = query.starts_with("@image:");
             self.prepare_index();
             let idx = &mut self.overlays.picker.index;
             let mut seen = std::collections::HashSet::new();
@@ -305,6 +521,9 @@ impl App {
                 let Some(mut path) = idx.absolute(i) else {
                     continue;
                 };
+                if images && super::references::mime(&path).is_none() {
+                    continue;
+                }
                 if folders {
                     path.pop();
                 }

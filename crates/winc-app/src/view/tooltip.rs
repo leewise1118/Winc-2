@@ -204,6 +204,110 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             app.hits.tree_more?,
             t!("workspace-tip-more-actions").to_owned(),
         ),
+        Hover::Agent(crate::app::workspace::AgentHit::Sessions) => (
+            App::agent_navigation(app.agent_header(app.agent_in_editor()).0).0,
+            t!("workspace-agent-sessions").to_string(),
+        ),
+        Hover::Agent(crate::app::workspace::AgentHit::GitPreview) => (
+            App::agent_navigation(app.agent_header(app.agent_in_editor()).0).1,
+            t!("git-combined-title").to_string(),
+        ),
+        Hover::Agent(crate::app::workspace::AgentHit::Selector(slot)) => {
+            let c = &app.conversation;
+            let name = match slot {
+                0 => t!("workspace-agent-model"),
+                1 => t!("workspace-agent-effort"),
+                _ => t!("workspace-agent-access"),
+            };
+            (
+                c.selectors[slot]?,
+                format!("{name} · {}", c.controls.primary(slot)?.label()),
+            )
+        }
+        Hover::Agent(crate::app::workspace::AgentHit::Tray(i)) => {
+            use crate::app::conversation::tray::Action::*;
+            let c = &app.conversation;
+            let &(r, action) = c.tray.hits.get(i)?;
+            let title = match action {
+                Remove(_) => t!("workspace-agent-cancel-item"),
+                Steer(_) => t!("workspace-agent-steer-tip"),
+                Edit(_) => t!("workspace-agent-edit"),
+                Copy(_) => t!("workspace-agent-copy"),
+                Expand => t!("workspace-agent-more"),
+                Diff(..) => t!("workspace-agent-preview-only"),
+                Fold | Menu | Shift(_) => t!("workspace-agent-queue"),
+                Move(id) => c.queue.iter().find(|p| p.id == id)?.blocks[0].as_str(),
+                Decide(_, index) => c.request()?.0.choices.get(index)?.0.as_str(),
+                Request(_) | Option(_) | Page(_) => return None,
+            };
+            (r, title.chars().take(512).collect())
+        }
+        Hover::Agent(hit) => {
+            use crate::app::workspace::AgentHit::*;
+            let editor = app.agent_in_editor();
+            let (row, dock, split) = app.agent_header(editor);
+            let (profile, new) = App::agent_header_actions(row);
+            let (log, input, send) = app.agent_parts(editor);
+            let c = &app.conversation;
+            let (rect, label) = match hit {
+                Profile => (profile, t!("workspace-agent-switch")),
+                New => (new, t!("workspace-agent-new-session")),
+                Split => (split, t!("cmd-split-agent")),
+                Dock => (
+                    dock,
+                    if editor {
+                        t!("cmd-dock-agent")
+                    } else {
+                        t!("cmd-agent-to-editor")
+                    },
+                ),
+                Follow => (
+                    app.agent_follow_rect(input, send),
+                    t!("workspace-agent-follow"),
+                ),
+                Status => (
+                    App::agent_status_rect(input, send),
+                    t!("workspace-agent-more"),
+                ),
+                Send => (
+                    send,
+                    if c.approval.is_some() {
+                        t!("workspace-agent-approve")
+                    } else if c.failed {
+                        t!("workspace-agent-retry")
+                    } else if c.busy && c.has_prompt() {
+                        t!("workspace-agent-enqueue")
+                    } else if c.busy {
+                        t!("workspace-agent-stop-now")
+                    } else {
+                        t!("workspace-agent-send")
+                    },
+                ),
+                Copy(i) => (c.transcript.copies.get(i)?.0, t!("workspace-agent-copy")),
+                PatchPreview => (
+                    Rect::new(log.x, app.mouse().1, log.w, 1.),
+                    t!("git-combined-title"),
+                ),
+                SessionMore | SessionHistory | SessionArchive => {
+                    let (more, _, history, archive) =
+                        App::session_controls(app.session_panel(editor)?.0);
+                    match hit {
+                        SessionMore => (more, t!("workspace-tip-more-actions")),
+                        SessionArchive => (archive, t!("workspace-agent-archive")),
+                        _ => (
+                            history,
+                            if app.agent_sidebar.archived {
+                                t!("workspace-agent-sessions")
+                            } else {
+                                t!("workspace-agent-archived")
+                            },
+                        ),
+                    }
+                }
+                _ => return None,
+            };
+            (rect, label.to_string())
+        }
         Hover::SidebarButton => (
             app.layout.sidebar_button,
             crate::layout::with_key(t!("cmd-toggle-sidebar"), Some(Action::ToggleSidebar)),

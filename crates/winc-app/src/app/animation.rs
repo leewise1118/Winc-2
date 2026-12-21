@@ -372,6 +372,8 @@ impl App {
     ///
     /// 每帧绘制之前调用，使动画的最后一帧按终点状态绘制。
     pub(super) fn settle_animations(&mut self) {
+        // Only a visible transcript can request another frame.
+        self.conversation.transcript.animating = false;
         fn settle<T>(slot: &mut Option<T>, clock: impl Fn(&T) -> Clock) {
             if slot.as_ref().is_some_and(|m| clock(m).done()) {
                 *slot = None;
@@ -520,7 +522,8 @@ impl App {
 
     /// 是否有动画正在进行，包括滚动条的淡入、淡出和变色。
     pub(super) fn animating(&self) -> bool {
-        self.panels.sidebar.motion.is_some()
+        self.conversation.transcript.animating
+            || self.panels.sidebar.motion.is_some()
             || self.panels.sidebar.right_motion.is_some()
             || self.panels.tree.motion.is_some()
             || self.panes.motion.is_some()

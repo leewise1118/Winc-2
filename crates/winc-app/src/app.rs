@@ -762,6 +762,20 @@ enum Drag {
         start_x: f32,
         start_width: f32,
     },
+    AgentScroll {
+        bottom_bar: bool,
+        editor: bool,
+        grab: f32,
+    },
+    /// 拖动 Agent 会话列表右侧的分隔线。
+    AgentQueue {
+        id: usize,
+    },
+    AgentSessions {
+        start_x: f32,
+        start_width: f32,
+        editor: bool,
+    },
     /// 拖动日志标签中分支面板的右边缘：按下时的横坐标、面板当时的宽度。
     LogBranches {
         start_x: f32,
@@ -977,6 +991,8 @@ pub struct App {
     /// 侧栏及其中的面板：文件树、搜索、大纲，以及文件树中的重命名和拖入。
     pub(crate) panels: workspace::Panels,
     pub(crate) conversation: conversation::Conversation,
+    pub(crate) agent_sessions: Vec<conversation::Conversation>,
+    pub(crate) agent_sidebar: conversation::SessionSidebar,
     /// 滚动的状态：滚轮与触控板的输入、平滑滚动的过渡、惯性滚动和滚动条的显示。
     pub(crate) scroll: scroll::ScrollState,
 

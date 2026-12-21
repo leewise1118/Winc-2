@@ -270,6 +270,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.restore_terminal_for_window();
         self.restore_aux_for_window();
         self.restore_sidebar_for_window();
+        self.restore_agent_panel();
 
         // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
         // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
@@ -1119,6 +1120,16 @@ impl App {
 
         earliest(&mut wake, self.unseen_reclaim_tick(now));
 
+        if let Some(at) = self.conversation.transcript.pulse_due {
+            if !self.conversation.show_pulse() || !self.animations_on() || self.unseen() {
+                self.conversation.transcript.pulse_due = None;
+            } else if now >= at {
+                self.conversation.transcript.pulse_due = None;
+                self.request_redraw();
+            } else {
+                earliest(&mut wake, Some(at));
+            }
+        }
         earliest(&mut wake, self.scrollbar_tick(now));
 
         earliest(&mut wake, self.settings_scroll_tick(now));

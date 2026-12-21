@@ -148,6 +148,13 @@ impl App {
 
     /// 复制输入框中选中的文字；`cut` 为 `true` 时同时删除选中的文字。
     pub(super) fn copy_field(&mut self, cut: bool) {
+        if !cut
+            && self.agent_focused()
+            && let Some(text) = self.conversation.transcript.selected()
+        {
+            self.set_clipboard(text, false);
+            return;
+        }
         let Some(text) = self
             .focused_field()
             .filter(|f| !f.is_masked())

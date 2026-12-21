@@ -7,6 +7,7 @@ use winc_core::diff::line_hunks;
 pub(crate) struct Change {
     baseline: Option<String>,
     written: String,
+    totals: std::cell::OnceCell<(usize, usize)>,
 }
 
 fn splice(
@@ -27,7 +28,7 @@ fn splice(
     lines.concat()
 }
 
-fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
+pub(super) fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
     use winc_config::files::canonicalize;
     let root = canonicalize(root).map_err(|e| e.to_string())?;
     let parent = path.parent().ok_or("Missing parent")?;
@@ -52,7 +53,15 @@ fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
 }
 
 impl Change {
+    fn totals(&self) -> (usize, usize) {
+        *self.totals.get_or_init(|| {
+            line_hunks(self.baseline.as_deref().unwrap_or_default(), &self.written)
+                .iter()
+                .fold((0, 0), |(a, d), h| (a + h.new.len(), d + h.old.len()))
+        })
+    }
     fn resolve(&mut self, index: usize, accept: bool) -> Result<(), String> {
+        self.totals.take();
         let old = self.baseline.as_deref().unwrap_or_default();
         let hunks = line_hunks(old, &self.written);
         let h = hunks.get(index).ok_or("Change no longer available")?;
@@ -65,7 +74,36 @@ impl Change {
     }
 }
 impl Conversation {
-    pub(crate) fn bar_height(&self) -> f32 {
+    pub(super) fn has_review(&self) -> bool {
+        !self.changes.is_empty() || self.previews().next().is_some()
+    }
+    pub(super) fn review_title(&self) -> String {
+        let mut paths = std::collections::BTreeSet::new();
+        let (mut plus, mut minus) = (0, 0);
+        for (path, c) in &self.changes {
+            paths.insert(path.clone());
+            let (added, removed) = c.totals();
+            plus += added;
+            minus += removed;
+        }
+        for (_, _, d) in self.previews() {
+            let path = self.cwd.join(&d.path);
+            if !self.changes.contains_key(&path) {
+                paths.insert(path);
+                plus += d.added;
+                minus += d.removed
+            }
+        }
+        format!(
+            "{}    +{plus}  −{minus}",
+            if self.previews().next().is_some() {
+                winc_i18n::t!("workspace-agent-preview-files", count = paths.len())
+            } else {
+                winc_i18n::t!("workspace-agent-review", count = paths.len())
+            }
+        )
+    }
+    pub(crate) fn bar_height(&self, bottom_bar: bool) -> f32 {
         let steps = if self.controls.plan_open {
             self.controls.plan.len().min(6)
         } else {
@@ -73,11 +111,36 @@ impl Conversation {
         };
         24. * (steps
             + usize::from(!self.controls.plan.is_empty())
-            + usize::from(!self.changes.is_empty())) as f32
+            + usize::from(self.has_review())
+            + usize::from(bottom_bar)) as f32
     }
     pub(super) fn review_menu(&mut self) {
+        let mut preview: Vec<_> = self
+            .previews()
+            .map(|(row, i, d)| {
+                (
+                    row,
+                    format!(
+                        "{} · {} #{}   +{} −{}",
+                        winc_i18n::t!("workspace-agent-preview-only"),
+                        d.path,
+                        i + 1,
+                        d.added,
+                        d.removed
+                    ),
+                    Choice::Preview(row, i),
+                )
+            })
+            .collect();
+        preview.sort_by_key(|v| v.0);
+        self.controls
+            .menu
+            .extend(preview.into_iter().map(|(_, name, choice)| (name, choice)));
         for (path, c) in &self.changes {
-            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            let file = path
+                .strip_prefix(&self.cwd)
+                .unwrap_or(path)
+                .to_string_lossy();
             for (title, accept) in [
                 (winc_i18n::t!("workspace-agent-diff"), None),
                 (winc_i18n::t!("workspace-agent-accept"), Some(true)),
@@ -149,12 +212,40 @@ impl App {
                 .map_or_else(|| prior.clone(), |v| v.baseline.clone());
             self.apply_agent_text(path, prior.as_deref(), Some(text))?;
             let written = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            self.conversation.observed.remove(path);
+            if prior.as_ref() != Some(&written) {
+                let c = &mut self.conversation;
+                let row = c.messages.len();
+                let name = path.to_string_lossy().into_owned();
+                let tool = Tool {
+                    native_write: true,
+                    row,
+                    kind: if prior.is_none() { "add" } else { "edit" }.into(),
+                    status: "completed".into(),
+                    locations: vec![(name.clone(), 1)],
+                    diffs: vec![super::activity::Patch::new(
+                        name,
+                        prior.unwrap_or_default(),
+                        written.clone(),
+                    )],
+                    open: true,
+                    ..Default::default()
+                };
+                c.messages.push((false, tool.body()));
+                c.tools.insert(format!("write-{row}"), tool);
+                c.streaming = false;
+            }
             if baseline.as_ref() == Some(&written) {
                 self.conversation.changes.remove(path);
             } else {
-                self.conversation
-                    .changes
-                    .insert(path.into(), Change { baseline, written });
+                self.conversation.changes.insert(
+                    path.into(),
+                    Change {
+                        baseline,
+                        written,
+                        totals: Default::default(),
+                    },
+                );
             }
             self.conversation.controls.menu.clear();
             Ok(())
@@ -296,6 +387,7 @@ fn agent_splice_handles_insert_delete_and_final_newline() {
         ("", "new"),
     ] {
         let mut c = Change {
+            totals: Default::default(),
             baseline: Some(baseline.into()),
             written: written.into(),
         };
@@ -307,6 +399,7 @@ fn agent_splice_handles_insert_delete_and_final_newline() {
 #[test]
 fn accepted_hunk_survives_rejecting_remaining_changes() {
     let mut change = Change {
+        totals: Default::default(),
         baseline: Some("a\nb\nc\n".into()),
         written: "A\nb\nC\n".into(),
     };

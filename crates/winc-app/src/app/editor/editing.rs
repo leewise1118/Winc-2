@@ -753,8 +753,12 @@ impl App {
     /// 焦点在输入框时插入文本；在编辑区时粘贴文件、文本或图片，在文件树中粘贴文件或图片
     /// （见 `paste` 模块）。
     pub(in crate::app) fn paste(&mut self) {
+        if self.agent_focused() && self.paste_agent_images() {
+            self.request_redraw();
+            return;
+        }
         match self.focus {
-            focus if focus.is_field() => {
+            focus if focus.is_field() || self.agent_focused() => {
                 if let Some(content) = self.clipboard_text() {
                     self.edit_field(|field| field.insert(&content));
                 }

@@ -1,51 +1,50 @@
 use super::*;
+mod activity;
+mod display;
+pub(crate) use display::Detail;
 pub(crate) mod config;
 pub(crate) mod controls;
 mod history;
+mod navigation;
+mod panel_state;
+mod references;
 mod review;
+mod sessions;
+pub(crate) mod tray;
 pub(crate) use controls::Choice;
+pub(crate) use sessions::SessionSidebar;
 use std::collections::BTreeMap;
 use winc_acp::{AsyncClient, Event};
 use winc_config::Json;
 
-struct Permission {
-    row: usize,
-    choices: Vec<(String, String)>,
+pub(crate) struct Permission {
+    pub(crate) row: usize,
+    pub(crate) command: String,
+    pub(crate) directory: String,
+    diff: Tool,
+    tool_id: Option<String>,
+    pub(crate) choices: Vec<(String, String)>,
 }
-#[derive(Default)]
-struct Tool {
-    row: usize,
-    title: String,
-    status: String,
-    detail: String,
-    open: bool,
-    location: Option<(String, usize)>,
-    diff: Option<(String, String, String)>,
-}
-impl Tool {
-    fn body(&self) -> String {
-        let marker = if self.open { "▾" } else { "▸" };
-        let detail = if self.open { self.detail.as_str() } else { "" };
-        format!(
-            "{marker} **{}** · {}\n\n{}",
-            self.title, self.status, detail
-        )
-    }
-}
-
+use activity::Tool;
 #[derive(Default)]
 pub(crate) struct Conversation {
     pub(crate) input: TextField,
+    pub(crate) draft_preview: crate::view::embedded::Draft,
     pub(crate) chips: Vec<Chip>,
     pub(crate) extra: Vec<String>,
     pub(crate) controls: controls::Controls,
     pub(crate) changes: BTreeMap<std::path::PathBuf, review::Change>,
+    observed: BTreeMap<std::path::PathBuf, String>,
+    destination: Option<(String, usize)>,
+    followed: Option<(String, usize)>,
+    pub(in crate::app) activity_time: u64,
     thought: Option<(usize, std::time::Instant)>,
     pub(crate) cwd: std::path::PathBuf,
     pub(crate) messages: Vec<(bool, String)>,
     pub(crate) transcript: Transcript,
     pub(crate) status: String,
     pub(crate) busy: bool,
+    pub(crate) turn_clock: Option<std::time::Instant>,
     pub(crate) approval: Option<(std::path::PathBuf, winc_config::AgentProfile)>,
     client: Option<AsyncClient>,
     pub(crate) session: Option<String>,
@@ -56,18 +55,52 @@ pub(crate) struct Conversation {
     started: bool,
     workspace: Option<std::path::PathBuf>,
     archived_prefix: Vec<(bool, String)>,
+    pub(crate) tray: tray::Tray,
     pending: BTreeMap<String, Permission>,
+    open_groups: std::collections::BTreeSet<usize>,
     tools: BTreeMap<String, Tool>,
-    streaming: bool,
+    next_prompt: usize,
+    pub(crate) queue: std::collections::VecDeque<sessions::Prompt>,
+    pub(crate) images_supported: bool,
+    pub(crate) steering_supported: bool,
+    // ACP request ID and stable local prompt ID, independent of queue position.
+    pub(crate) steering: Option<(u64, usize)>,
+    pub(crate) steer_failed: Option<usize>,
+    git_result: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    refs: BTreeMap<String, String>,
+    archived: bool,
+    usage: Option<(u64, u64)>,
+    turn_start: usize,
+    pub(crate) active_reply: Option<usize>,
+    pub(crate) streaming: bool,
+    pub(crate) selectors: [Option<Rect>; 3],
     stopping: bool,
     pub(crate) buttons: Vec<(Rect, String, usize)>,
 }
 
+/// Cumulative layout and selection offsets after a message.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct MessageEnd {
+    pub(crate) y: f32,
+    pub(crate) chars: usize,
+    pub(crate) bytes: usize,
+    pub(crate) paths: usize,
+    pub(crate) prompt: f32,
+}
+
 #[derive(Default)]
 pub(crate) struct Transcript {
+    pub(crate) activity: BTreeMap<usize, display::ActivityRow>,
+    pub(crate) detail: Detail,
     pub(crate) key: Option<super::preview::markdown::laid::Key>,
-    pub(crate) blocks: Vec<Vec<(u64, winc_typeset::LaidBlock, Option<String>)>>,
+    pub(crate) blocks: Vec<crate::view::embedded::Blocks>,
     pub(crate) last_size: usize,
+    pub(crate) last_count: usize,
+    pub(crate) ends: Vec<MessageEnd>,
+    pub(crate) animating: bool,
+    pub(crate) pulse_due: Option<std::time::Instant>,
+    pub(crate) last_frame: Option<std::time::Instant>,
+    pub(crate) delta_at: Option<std::time::Instant>,
     pub(crate) scroll: Option<f32>,
     pub(crate) max: f32,
     pub(crate) top: f32,
@@ -75,6 +108,10 @@ pub(crate) struct Transcript {
     pub(crate) drag: bool,
     pub(crate) selection: Option<(usize, usize)>,
     pub(crate) all: String,
+    pub(crate) links: Vec<(Rect, std::sync::Arc<str>)>,
+    pub(crate) pressed: Option<(f32, f32, Option<std::sync::Arc<str>>)>,
+    pub(crate) paths: Vec<navigation::TextPath>,
+    pub(crate) last_prompt: f32,
     pub(crate) copies: Vec<(Rect, String)>,
 }
 impl Transcript {
@@ -106,26 +143,30 @@ impl Drop for Conversation {
     }
 }
 impl Conversation {
-    pub(crate) fn options(&self, row: usize) -> Option<(&str, &[(String, String)])> {
-        self.pending
-            .iter()
-            .find(|(_, p)| p.row == row)
-            .map(|(id, p)| (id.as_str(), p.choices.as_slice()))
-    }
     pub(crate) fn tool_links(&self, row: usize) -> (bool, bool) {
         self.tools
             .values()
             .find(|t| t.row == row)
-            .map_or((false, false), |t| (t.location.is_some(), t.diff.is_some()))
+            .map_or((false, false), |t| {
+                (!t.locations.is_empty(), !t.diffs.is_empty())
+            })
     }
+    #[cfg(test)]
     pub(crate) fn is_tool(&self, row: usize) -> bool {
         self.tools.values().any(|t| t.row == row)
     }
     pub(crate) fn choose(&mut self, id: &str, index: usize) {
         if id.is_empty() {
             if let Some(tool) = self.tools.values_mut().find(|t| t.row == index) {
-                tool.open = !tool.open;
-                self.messages[index].1 = tool.body();
+                tool.open = !self
+                    .transcript
+                    .activity
+                    .get(&index)
+                    .map_or(tool.open, |r| r.open);
+                tool.toggled = true;
+                if !tool.recorded {
+                    self.messages[index].1 = tool.body();
+                }
                 self.transcript.blocks.truncate(index);
             }
             return;
@@ -133,6 +174,8 @@ impl Conversation {
         let Some(p) = self.pending.remove(id) else {
             return;
         };
+        self.tray.reset_detail();
+        self.tray.request = self.tray.request.min(self.pending.len().saturating_sub(1));
         let choice = p.choices.get(index);
         let result = choice.map_or_else(
             || r#"{"outcome":{"outcome":"cancelled"}}"#.to_string(),
@@ -167,7 +210,43 @@ impl Conversation {
             );
         }
     }
-    fn incoming(&mut self, line: &str) {
+    pub(crate) fn show_pulse(&self) -> bool {
+        self.busy
+            && !self.failed
+            && !self.stopping
+            && !self.waiting_permission()
+            && self.approval.is_none()
+    }
+    pub(crate) fn progress_text(&self) -> &str {
+        if self.waiting_permission() {
+            return winc_i18n::t!("workspace-agent-waiting");
+        }
+        if self.show_pulse() && self.thought.is_some() {
+            return winc_i18n::t!("workspace-agent-thinking");
+        }
+        if self.show_pulse()
+            && !self.streaming
+            && self.status == winc_i18n::t!("workspace-agent-generating")
+        {
+            return winc_i18n::t!("workspace-agent-running");
+        }
+        &self.status
+    }
+    fn finish_thought(&mut self) {
+        let Some((row, _)) = self.thought.take() else {
+            return;
+        };
+        if let Some(tool) = self.tools.get_mut(&format!("thought-{row}"))
+            && tool.open
+            && !tool.toggled
+        {
+            tool.open = false;
+            self.messages[row].1 = tool.body();
+            self.transcript.blocks.truncate(row);
+        }
+    }
+
+    pub(in crate::app) fn incoming(&mut self, line: &str) {
         let Some(msg) = Json::parse(line) else { return };
         let Some(params) = msg.get("params") else {
             return;
@@ -199,10 +278,52 @@ impl Conversation {
                     .unwrap_or("Permission");
                 let row = self.messages.len();
                 self.streaming = false;
-                self.messages
-                    .push((false, format!("**Permission** · {title}")));
+                let summary: String = title
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(80)
+                    .collect();
+                self.messages.push((
+                    false,
+                    format!(
+                        "**{}** \u{b7} {summary}",
+                        winc_i18n::t!("workspace-agent-access")
+                    ),
+                ));
                 let cancel = self.stopping || !self.busy || choices.is_empty();
-                self.pending.insert(id.clone(), Permission { row, choices });
+                let call = params.get("toolCall");
+                let raw = call.and_then(|v| v.get("rawInput"));
+                let command = raw
+                    .and_then(|v| v.get("command").or_else(|| v.get("cmd")))
+                    .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.compact()))
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| title.to_owned());
+                let directory = raw
+                    .and_then(|v| v.get("cwd").or_else(|| v.get("workdir")))
+                    .and_then(Json::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| self.cwd.display().to_string());
+                let mut diff = Tool::default();
+                if let Some(call) = call {
+                    diff.update(call);
+                }
+                let tool_id = call
+                    .and_then(|v| v.get("toolCallId"))
+                    .and_then(Json::as_str)
+                    .map(str::to_owned);
+                self.pending.insert(
+                    id.clone(),
+                    Permission {
+                        row,
+                        choices,
+                        command,
+                        directory,
+                        diff,
+                        tool_id,
+                    },
+                );
                 if cancel {
                     self.choose(&id, usize::MAX)
                 }
@@ -212,6 +333,11 @@ impl Conversation {
                     return;
                 };
                 self.controls.update(u);
+                // session/load replays the same tool and reasoning events already
+                // represented by the local transcript.
+                if self.controls.readonly && self.resume.is_some() {
+                    return;
+                }
                 if u.get("sessionUpdate").and_then(Json::as_str) == Some("agent_thought_chunk") {
                     if let Some(text) = u
                         .get("content")
@@ -228,6 +354,8 @@ impl Conversation {
                             .entry(format!("thought-{row}"))
                             .or_insert_with(|| Tool {
                                 row,
+                                open: true,
+                                reasoning: true,
                                 title: winc_i18n::t!("workspace-agent-thinking").into(),
                                 ..Default::default()
                             });
@@ -238,66 +366,13 @@ impl Conversation {
                     }
                     return;
                 }
-                if !matches!(
+                if matches!(
                     u.get("sessionUpdate").and_then(Json::as_str),
-                    Some("tool_call" | "tool_call_update")
+                    Some("tool_call" | "agent_message_chunk")
                 ) {
-                    return;
+                    self.finish_thought();
                 }
-                let Some(id) = u.get("toolCallId").and_then(Json::as_str) else {
-                    return;
-                };
-                self.streaming = false;
-                let t = self.tools.entry(format!("tool-{id}")).or_insert_with(|| {
-                    self.messages.push((false, String::new()));
-                    Tool {
-                        row: self.messages.len() - 1,
-                        title: id.to_owned(),
-                        status: "pending".into(),
-                        ..Default::default()
-                    }
-                });
-                if let Some(title) = u.get("title").and_then(Json::as_str) {
-                    t.title = title.into()
-                }
-                if let Some(status) = u.get("status").and_then(Json::as_str) {
-                    t.status = status.into()
-                }
-                if let Some(location) = u
-                    .get("locations")
-                    .and_then(Json::as_array)
-                    .and_then(|v| v.first())
-                    && let Some(path) = location.get("path").and_then(Json::as_str)
-                {
-                    t.location = Some((
-                        path.into(),
-                        location.get("line").and_then(Json::as_number).unwrap_or(1.) as usize,
-                    ));
-                }
-                if let Some(diff) = u.get("content").and_then(Json::as_array).and_then(|v| {
-                    v.iter()
-                        .find(|x| x.get("type").and_then(Json::as_str) == Some("diff"))
-                }) && let Some(path) = diff.get("path").and_then(Json::as_str)
-                    && let Some(new) = diff.get("newText").and_then(Json::as_str)
-                {
-                    t.diff = Some((
-                        path.into(),
-                        diff.get("oldText")
-                            .and_then(Json::as_str)
-                            .unwrap_or_default()
-                            .into(),
-                        new.into(),
-                    ));
-                }
-                if let Some(detail) = u
-                    .get("content")
-                    .or_else(|| u.get("rawOutput"))
-                    .or_else(|| u.get("rawInput"))
-                {
-                    t.detail = format!("    {}", detail.compact());
-                }
-                self.messages[t.row].1 = t.body();
-                self.transcript.blocks.truncate(t.row);
+                self.activity(u);
             }
             _ => {
                 if let (Some(id), Some(client)) = (msg.get("id"), &self.client) {
@@ -307,8 +382,20 @@ impl Conversation {
         }
     }
     fn receive(&mut self, event: Event) {
+        if matches!(event, Event::Error { .. } | Event::Disconnected { .. })
+            && let Some((_, id)) = self.steering.take()
+        {
+            self.steer_failed = Some(id);
+        }
         match event {
             Event::Incoming(line) => self.incoming(&line),
+            Event::SteeringSupport => self.steering_supported = true,
+            Event::Setting(id, result)
+                if self.steering.is_some_and(|(request, _)| request == id) =>
+            {
+                self.finish_steer(result);
+            }
+            Event::ImageSupport => self.images_supported = true,
             Event::Metadata(data) => self.controls.metadata(&data),
             Event::Setting(id, result) => {
                 if self.controls.pending.as_ref().is_some_and(|p| p.0 == id)
@@ -327,6 +414,7 @@ impl Conversation {
                 if self.controls.readonly && self.resume.as_ref() != Some(&session_id) {
                     self.status = winc_i18n::t!("workspace-agent-restore-error").into();
                     self.client = None;
+                    self.failed = true;
                     return;
                 }
                 self.controls.readonly = false;
@@ -342,11 +430,14 @@ impl Conversation {
             Event::TextDelta { session_id, text }
                 if self.busy && self.session.as_ref() == Some(&session_id) =>
             {
+                self.finish_thought();
+                self.transcript.delta_at = Some(std::time::Instant::now());
                 if self.streaming
                     && let Some((false, last)) = self.messages.last_mut()
                 {
                     last.push_str(&text)
                 } else {
+                    self.active_reply = Some(self.messages.len());
                     self.messages.push((false, text));
                     self.streaming = true;
                 }
@@ -356,13 +447,20 @@ impl Conversation {
                 stop_reason,
             } if self.session.as_ref() == Some(&session_id) => {
                 self.busy = false;
+                self.finish_activity(stop_reason == "end_turn");
                 self.cancel_permissions();
                 self.streaming = false;
-                self.thought = None;
-                self.status = stop_reason;
+                self.finish_thought();
+                self.status = if stop_reason == "end_turn" {
+                    winc_i18n::t!("workspace-agent-done").into()
+                } else {
+                    stop_reason
+                };
                 self.archive();
             }
             Event::Error { message, stderr } => {
+                self.finish_activity(false);
+                self.finish_thought();
                 self.cancel_permissions();
                 self.status = message;
                 self.diagnostics = stderr;
@@ -370,11 +468,13 @@ impl Conversation {
                 self.busy = false;
             }
             Event::Disconnected { stderr } => {
+                self.finish_activity(false);
+                self.finish_thought();
                 self.cancel_permissions();
                 self.status = winc_i18n::t!("workspace-agent-disconnected").into();
                 self.diagnostics = stderr;
                 self.failed = true;
-                self.resume = self.session.take();
+                self.resume = self.session.take().or(self.resume.take());
                 self.busy = false;
                 self.session = None;
             }
@@ -382,7 +482,9 @@ impl Conversation {
         }
     }
 }
+#[derive(Clone)]
 pub(crate) struct Chip {
+    png: Option<std::sync::Arc<[u8]>>,
     pub(crate) path: std::path::PathBuf,
     range: Option<std::ops::Range<usize>>,
 }
@@ -401,15 +503,21 @@ impl Chip {
 }
 impl App {
     pub(in crate::app) fn agent_link(&mut self, id: &str, index: usize) {
-        let t = self.conversation.tools.values().find(|t| t.row == index);
-        if id == "diff" {
-            if let Some((path, old, new)) = t.and_then(|t| t.diff.clone()) {
-                self.agent_diff(&self.conversation.cwd.join(path), &old, &new);
+        if id == "group" {
+            let c = &mut self.conversation;
+            if !c.open_groups.insert(index) {
+                c.open_groups.remove(&index);
             }
-        } else if id == "location" {
-            if let Some((path, line)) = t.and_then(|t| t.location.clone()) {
-                self.agent_jump(&path, line)
+            c.transcript.blocks.truncate(index);
+            c.transcript.selection = None;
+        } else if matches!(id, "diff" | "location") {
+            self.tool_actions(index, id == "diff");
+        } else if id == "copy" {
+            if let Some((_, body)) = self.conversation.messages.get(index) {
+                self.set_clipboard(body.clone(), false)
             }
+        } else if id == "edit" {
+            self.edit_prompt(index);
         } else {
             self.conversation.choose(id, index)
         }
@@ -422,37 +530,6 @@ impl App {
         let right = DiffSide::new(title.clone(), new, Some(path.to_owned()), language);
         self.show_compare(&title, DiffView::new(left, right));
     }
-    fn agent_jump(&mut self, path: &str, line: usize) {
-        let target = self.conversation.cwd.join(path);
-        if target.is_file() {
-            self.open_file_tab(&target, false, false, None, None);
-            self.goto_line(&line.max(1).to_string());
-        }
-    }
-    pub(in crate::app) fn agent_text_link(&mut self, at: usize) -> bool {
-        let s = &self.conversation.transcript.all;
-        let Some((byte, _)) = s.char_indices().nth(at.saturating_sub(1)) else {
-            return false;
-        };
-        let delim = |c: char| c.is_whitespace() || "()[]{}\u{60},\"".contains(c);
-        let begin = s[..byte]
-            .rmatch_indices(delim)
-            .next()
-            .map_or(0, |(i, ch)| i + ch.len());
-        let end = s[byte..].find(delim).map_or(s.len(), |i| byte + i);
-        let Some((file, line)) = s[begin..end].trim_end_matches('.').rsplit_once(':') else {
-            return false;
-        };
-        let Ok(line) = line.parse::<usize>() else {
-            return false;
-        };
-        let path = file.to_owned();
-        if !self.conversation.cwd.join(&path).is_file() {
-            return false;
-        }
-        self.agent_jump(&path, line);
-        true
-    }
     pub(in crate::app) fn attach_agent_context(&mut self) {
         let Some(doc) = self.editor.active() else {
             return;
@@ -460,6 +537,7 @@ impl App {
         let Some(path) = doc.path.clone() else { return };
         let range = doc.selection.from()..doc.selection.to();
         self.conversation.chips.push(Chip {
+            png: None,
             path,
             range: (!range.is_empty()).then_some(range),
         });
@@ -486,6 +564,9 @@ impl App {
     fn agent_context(&self) -> Result<Vec<String>, String> {
         let mut blocks = vec![self.conversation.input.text().to_owned()];
         for chip in &self.conversation.chips {
+            if references::mime(&chip.path).is_some() {
+                continue;
+            }
             if chip.path.is_dir() {
                 blocks.push(format!("Folder: {}", chip.path.display()));
                 continue;
@@ -508,7 +589,9 @@ impl App {
         }
         for kind in &self.conversation.extra {
             let mut output = String::new();
-            if kind == "@terminal" {
+            if let Some(value) = self.conversation.refs.get(kind) {
+                output.clone_from(value)
+            } else if kind == "@terminal" {
                 if let Some(tab) = self.terminal.tabs.get(self.terminal.active) {
                     for line in &tab.rows {
                         output.push_str(&line.text);
@@ -590,11 +673,18 @@ impl App {
         if fresh {
             let profile = c.controls.profile.clone();
             let changes = std::mem::take(&mut c.changes);
+            let follow = c.controls.follow;
             *c = Conversation::default();
             c.controls.profile = profile;
             c.changes = changes;
+            c.controls.follow = follow;
         } else {
             c.client = None;
+            c.images_supported = false;
+            c.steering_supported = false;
+            if let Some((_, id)) = c.steering.take() {
+                c.steer_failed = Some(id);
+            }
             c.started = false;
             c.failed = false;
             c.expanded = false;
@@ -607,7 +697,11 @@ impl App {
             c.controls.plan.clear();
             c.controls.legacy.clear();
             c.controls.menu.clear();
-            c.tools.clear();
+            // A reconnected adapter may reuse tool IDs from the previous connection.
+            c.tools = std::mem::take(&mut c.tools)
+                .into_values()
+                .map(|tool| (format!("previous-{}", tool.row), tool))
+                .collect();
             c.buttons.clear();
             c.resume = c.session.take().or(c.resume.take());
         }
@@ -617,6 +711,8 @@ impl App {
     fn sync_agent_workspace(&mut self) {
         let root = self.editor.root();
         if self.conversation.started && self.conversation.workspace.as_deref() != root {
+            self.agent_sidebar = Default::default();
+            self.agent_sessions.clear();
             self.conversation = Conversation::default();
         }
     }
@@ -628,6 +724,9 @@ impl App {
         }
         if !c.started && c.input.text().is_empty() {
             c.input = TextField::multiline();
+        }
+        if c.activity_time == 0 && c.resume.is_none() {
+            c.activity_time = history::now_micros();
         }
         c.started = true;
         let root = self.editor.root();
@@ -702,50 +801,91 @@ impl App {
     }
     pub(in crate::app) fn poll_agent(&mut self) {
         self.sync_agent_workspace();
+        for index in 0..self.agent_sessions.len() {
+            std::mem::swap(&mut self.conversation, &mut self.agent_sessions[index]);
+            self.poll_conversation(false);
+            std::mem::swap(&mut self.conversation, &mut self.agent_sessions[index]);
+        }
+        self.poll_conversation(true);
+        self.refresh_agent_menu();
+        self.request_redraw();
+    }
+    fn poll_conversation(&mut self, active: bool) {
+        self.poll_patch();
         if let Some(client) = &self.conversation.client {
             for event in client.drain() {
+                let pending = self.conversation.pending.len();
+                let was_busy = self.conversation.busy;
+                let near_limit = self.conversation.near_limit();
                 let mut handled = false;
                 if let Event::Incoming(line) = &event {
                     handled = self.read_agent_file(line) || self.agent_write_request(line);
                 }
-                if self.conversation.controls.follow
+                if handled
                     && let Event::Incoming(line) = &event
                     && let Some(data) = Json::parse(line)
-                    && let Some(params) = data.get("params")
-                    && let Some(loc) = params
-                        .get("update")
-                        .and_then(|u| u.get("locations"))
-                        .and_then(Json::as_array)
-                        .and_then(|a| a.first())
-                        .or(Some(params))
-                    && let Some(path) = loc.get("path").and_then(Json::as_str)
+                    && let Some(p) = data.get("params")
+                    && let Some(path) = p.get("path").and_then(Json::as_str)
                 {
-                    self.agent_jump(
-                        path,
-                        loc.get("line").and_then(Json::as_number).unwrap_or(1.) as usize,
-                    );
+                    self.conversation.destination = Some((
+                        path.into(),
+                        p.get("line").and_then(Json::as_number).unwrap_or(1.) as usize,
+                    ));
                 }
                 if handled {
                     continue;
                 }
                 self.conversation.receive(event);
+                let c = &self.conversation;
+                if !near_limit && c.near_limit() {
+                    self.notify(
+                        NoticeKind::Warning,
+                        winc_i18n::t!("workspace-agent-compact-soon"),
+                    );
+                }
+                let c = &self.conversation;
+                if c.pending.len() > pending || (was_busy && !c.busy) {
+                    let note = if c.pending.len() > pending {
+                        winc_i18n::t!("workspace-agent-waiting")
+                    } else if c.failed || c.stopping {
+                        &c.status
+                    } else {
+                        winc_i18n::t!("workspace-agent-done")
+                    };
+                    self.notify(NoticeKind::Info, format!("{} · {note}", c.session_title()));
+                }
                 if self.conversation.client.is_none() {
                     break;
                 }
             }
         }
-        self.refresh_agent_menu();
-        self.request_redraw();
+        if active {
+            self.follow_activity()
+        }
+        self.conversation.send_next();
     }
     pub(in crate::app) fn agent_submit(&mut self) {
+        self.submit_input(false);
+    }
+    pub(in crate::app) fn submit_input(&mut self, steer: bool) {
         self.sync_agent_workspace();
-        if self.conversation.busy {
+        if self.conversation.busy && !self.conversation.has_prompt() {
             self.conversation.stop();
             return;
         }
-        match self.conversation.input.text().trim() {
+        let input = self.conversation.input.text().trim();
+        if input == "/history" || input.starts_with("/history ") {
+            let query = input[8..].trim().to_owned();
+            self.conversation.input.set_text("");
+            self.conversation.history_filter(&query, false);
+            let anchor = self.agent_parts(self.agent_in_editor()).1;
+            self.show_agent_menu(anchor);
+            return;
+        }
+        match input {
             "/new" => {
-                self.restart_agent(true);
+                self.conversation.input.set_text("");
+                self.new_parallel();
                 return;
             }
             "/clear" if !self.conversation.busy => {
@@ -753,7 +893,10 @@ impl App {
                 c.archive();
                 c.archived_prefix.append(&mut c.messages);
                 c.tools.clear();
+                c.open_groups.clear();
+                c.observed.clear();
                 c.buttons.clear();
+                c.thought = None;
                 c.transcript = Default::default();
                 c.input.set_text("");
                 c.controls.menu.clear();
@@ -764,6 +907,10 @@ impl App {
         if self.conversation.controls.readonly || self.conversation.controls.pending.is_some() {
             return;
         }
+        if self.conversation.git_result.is_some() {
+            self.flash(winc_i18n::t!("workspace-agent-loading-diff"));
+            return;
+        }
         let blocks = match self.agent_context() {
             Ok(v) => v,
             Err(e) => {
@@ -772,41 +919,59 @@ impl App {
             }
         };
         let c = &mut self.conversation;
-        let Some(client) = &c.client else { return };
-        if c.busy {
-            c.stop();
+        if c.failed || c.session.is_none() || !c.has_prompt() {
             return;
         }
-        if c.failed {
-            return;
-        }
-        let text = c.input.text();
-        if c.session.is_none() || text.trim().is_empty() {
-            return;
-        }
-        match client.prompt_blocks(blocks) {
-            Ok(_) => {
-                c.messages.push((true, text.to_owned()));
-                c.chips.clear();
-                c.extra.clear();
-                c.controls.menu.clear();
-                c.input = TextField::multiline();
-                c.busy = true;
-                c.streaming = false;
-                c.stopping = false;
-                c.status = winc_i18n::t!("workspace-agent-generating").into();
+        let images = match c.images() {
+            Ok(images) => images,
+            Err(e) => {
+                c.status = e;
+                return;
             }
-            Err(e) => c.status = e.to_string(),
+        };
+        c.queue.push_back(sessions::Prompt {
+            id: c.next_prompt,
+            blocks,
+            images,
+            chips: std::mem::take(&mut c.chips),
+            extra: std::mem::take(&mut c.extra),
+        });
+        let queued = c.next_prompt;
+        c.next_prompt += 1;
+        c.controls.menu.clear();
+        c.controls.query.clear();
+        c.input = TextField::multiline();
+        if !c.busy {
+            c.stopping = false
+        }
+        if steer && c.can_steer() {
+            c.steer_prompt(queued);
+        } else {
+            c.send_next();
+        }
+    }
+    pub(crate) fn agent_follow_rect(&self, input: Rect, send: Rect) -> Rect {
+        Rect::new(input.x + 3., send.y, 59., send.h)
+    }
+    // A 24px change in track height can put the same pointer alternately
+    // above and below the bottom threshold. Keep the grab geometry stable.
+    pub(in crate::app) fn agent_bottom_bar(&self) -> bool {
+        match self.pointer.drag {
+            Drag::AgentScroll { bottom_bar, .. } => bottom_bar,
+            _ => self.conversation.transcript.scroll.is_some(),
         }
     }
     pub(crate) fn agent_bars(&self) -> Vec<(String, Choice)> {
         let c = &self.conversation;
         let mut bars = Vec::new();
-        if !c.changes.is_empty() {
+        if self.agent_bottom_bar() {
             bars.push((
-                winc_i18n::t!("workspace-agent-review", count = c.changes.len()),
-                Choice::Review,
+                winc_i18n::t!("workspace-agent-bottom").into(),
+                Choice::Bottom,
             ))
+        }
+        if c.has_review() {
+            bars.push((c.review_title(), Choice::Review))
         }
         if !c.controls.plan.is_empty() {
             bars.push((
@@ -825,19 +990,6 @@ impl App {
         }
         bars
     }
-    pub(crate) fn agent_selectors(&self, input: Rect) -> [Rect; 3] {
-        let x = input.x + 5.;
-        let width = (input.w - 10.).max(0.);
-        let bounds = [0., 0.40, 0.66, 1.];
-        std::array::from_fn(|i| {
-            Rect::new(
-                x + width * bounds[i],
-                input.y + input.h + 1.,
-                width * (bounds[i + 1] - bounds[i]),
-                46.,
-            )
-        })
-    }
     pub(crate) fn agent_popup(&self, log: Rect) -> Rect {
         let menu = &self.conversation.controls;
         let width = log.w.min(320.);
@@ -852,9 +1004,27 @@ impl App {
         } else {
             self.sidebar_view_rect(crate::layout::SidebarView::Agent)
         };
+        let mut area = area;
+        if let Some((side, false)) = self.session_panel(editor) {
+            area.x += side.w;
+            area.w -= side.w;
+        }
         let bottom = area.y + area.h;
-        let input =
-            Rect::new(area.x + 8., bottom - 158., (area.w - 16.).max(0.), 60.).intersect(area);
+        let draft = &self.conversation.draft_preview;
+        let preview = draft.source_extra.min((area.h * 0.4 - 60.).max(0.));
+        let input = Rect::new(
+            area.x + 8.,
+            bottom
+                - preview
+                - if (0..3).any(|i| self.conversation.controls.primary(i).is_some()) {
+                    140.
+                } else {
+                    110.
+                },
+            (area.w - 16.).max(0.),
+            60. + preview,
+        )
+        .intersect(area);
         let button = Rect::new(area.right() - 84., bottom - 43., 68., 28.).intersect(area);
         let log = Rect::new(
             area.x + 8.,
@@ -865,13 +1035,56 @@ impl App {
                 - row.h
                 - 8.
                 - 24. * (self.conversation.chips.len() + self.conversation.extra.len()) as f32
-                - self.conversation.bar_height())
+                - self.conversation.bar_height(self.agent_bottom_bar())
+                - self.conversation.tray_height(input.y - row.bottom()))
             .max(0.),
         );
         (log, input, button)
     }
 }
 
+#[test]
+fn agent_steering_ack_keeps_the_original_turn_and_queue_order() {
+    let mut c = Conversation::default();
+    c.busy = true;
+    c.session = Some("local".into());
+    assert!(!c.can_steer());
+    c.receive(Event::SteeringSupport);
+    assert!(c.can_steer());
+    for id in 0..3 {
+        c.queue.push_back(sessions::Prompt {
+            id,
+            blocks: vec![id.to_string()],
+            images: vec![],
+            chips: vec![],
+            extra: vec![],
+        });
+    }
+    c.steering = Some((42, 1));
+    c.manage_queue(1, false);
+    assert_eq!(c.queue.len(), 3);
+    c.receive(Event::Setting(43, Ok("{}".into())));
+    assert_eq!(c.steering, Some((42, 1)));
+    for _ in 0..2 {
+        c.receive(Event::Setting(42, Ok(r#"{"outcome":"injected"}"#.into())));
+    }
+    assert!(c.busy);
+    assert_eq!(c.messages, [(true, "1".to_owned())]);
+    assert_eq!(c.queue.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 2]);
+    c.steering = Some((44, 2));
+    c.receive(Event::Setting(44, Err("rejected".into())));
+    assert_eq!(c.steer_failed, Some(2));
+    assert_eq!(c.queue.len(), 2);
+    c.steering = Some((45, 2));
+    c.receive(Event::Setting(
+        45,
+        Ok(r#"{"outcome":"promptRequired"}"#.into()),
+    ));
+    assert!(c.steering.is_none() && c.steer_failed.is_none());
+    assert_eq!(c.queue.len(), 2);
+    c.incoming(r#"{"id":1,"method":"session/request_permission","params":{"options":[{"optionId":"ok","name":"Once"}]}}"#);
+    assert!(!c.can_steer());
+}
 #[test]
 fn conversation_permissions_are_single_use() {
     let mut c = Conversation::default();
@@ -930,6 +1143,39 @@ fn agent_browse_resets_transient_state() {
         session_id: "different".into(),
     });
     assert!(c.controls.readonly && c.session.is_none());
+    c.input.insert("pending draft");
+    c.receive(Event::Disconnected {
+        stderr: String::new(),
+    });
+    assert_eq!(c.resume.as_deref(), Some("previous"));
+    c.receive(Event::Connected {
+        session_id: "previous".into(),
+    });
+    assert!(!c.controls.readonly && !c.failed);
+    assert_eq!(c.input.text(), "pending draft");
+}
+
+#[test]
+fn agent_thought_folds_without_hiding_the_answer() {
+    let mut c = Conversation::default();
+    c.session = Some("local".into());
+    c.busy = true;
+    c.incoming(r#"{"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"working"}}}}"#);
+    assert!(c.messages[0].1.contains("working"));
+    c.receive(Event::TextDelta {
+        session_id: "local".into(),
+        text: "final answer".into(),
+    });
+    assert_eq!(c.active_reply, Some(1));
+    assert!(!c.messages[0].1.contains("working"));
+    c.receive(Event::TurnFinished {
+        session_id: "local".into(),
+        stop_reason: "end_turn".into(),
+    });
+    assert_eq!(c.messages[1].1, "final answer");
+    assert!(!c.is_tool(1));
+    c.choose("", 0);
+    assert!(c.messages[0].1.contains("working"));
 }
 
 #[test]
@@ -950,7 +1196,11 @@ fn agent_updates_replace_commands_and_merge_tool_progress() {
     assert_eq!(c.controls.commands, ["/new"]);
     assert_eq!(c.controls.plan.len(), 1);
     assert_eq!(c.messages.len(), 2);
-    assert!(c.messages[1].1.contains("failed"));
+    assert!(
+        c.messages[1]
+            .1
+            .contains(winc_i18n::t!("workspace-agent-failed"))
+    );
     assert!(!c.messages[0].1.contains("progress"));
     c.choose("", 0);
     assert!(c.messages[0].1.contains("progress"));

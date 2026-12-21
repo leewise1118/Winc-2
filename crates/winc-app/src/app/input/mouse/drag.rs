@@ -29,6 +29,7 @@ impl App {
         {
             pair.1 = at;
             self.pointer.mouse = (x, y);
+            self.set_cursor_icon(CursorIcon::Text);
             self.request_redraw();
             return;
         }
@@ -398,6 +399,17 @@ impl App {
                 start_x,
                 start_left,
             } => self.drag_diff_split(x, start_x, start_left),
+            Drag::AgentScroll { editor, grab, .. } => self.drag_agent_scroll(editor, y, grab),
+            Drag::AgentQueue { id } => {
+                self.drag_prompt(id, x, y);
+            }
+            Drag::AgentSessions {
+                start_x,
+                start_width,
+                editor,
+            } => {
+                self.resize_sessions(editor, Some(start_width + (x - start_x)));
+            }
             Drag::LogBranches {
                 start_x,
                 start_width,

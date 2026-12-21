@@ -81,6 +81,7 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 4] {
     ]
 }
 
+pub(crate) mod embedded;
 mod transcript;
 
 mod agent;

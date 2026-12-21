@@ -917,3 +917,26 @@ pub fn copy(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect)
 pub fn stroke(frame: &mut Frame<'_>, icon: Icon, center: (f32, f32), color: Color, clip: Rect) {
     draw(frame, icon, center, 12.0, STROKE, color, clip);
 }
+
+/// Rotating eight-point star for the active Agent turn.
+pub fn agent_pulse(
+    frame: &mut Frame<'_>,
+    (cx, cy): (f32, f32),
+    seconds: f32,
+    color: Color,
+    clip: Rect,
+) {
+    let phase = seconds * PI;
+    let spokes: [Stroke; 4] = std::array::from_fn(|i| {
+        let angle = i as f32 * PI / 4. + phase * 0.38;
+        let radius = 6. + 1.6 * (phase + i as f32 * PI / 2.).sin();
+        let (dy, dx) = angle.sin_cos();
+        Stroke::Line(
+            cx - dx * radius,
+            cy - dy * radius,
+            cx + dx * radius,
+            cy + dy * radius,
+        )
+    });
+    frame.stroke(&spokes, 1.8, color, clip);
+}

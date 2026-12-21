@@ -27,6 +27,7 @@ pub enum Hover {
     ProjectName,
     SidebarButton,
     RightSidebarButton,
+    Agent(workspace::AgentHit),
     NewTab,
     /// 标签栏无法容纳全部标签时显示在最右端的「⌄」，用于列出全部标签。
     TabList,
@@ -204,6 +205,7 @@ impl Hover {
                 )
                 | Hover::Commit(CommitTarget::Generate)
                 | Hover::SidebarButton
+                | Hover::Agent(workspace::AgentHit::Tray(_) | workspace::AgentHit::Selector(_) | workspace::AgentHit::Sessions | workspace::AgentHit::GitPreview | workspace::AgentHit::Dock | workspace::AgentHit::Split | workspace::AgentHit::Profile | workspace::AgentHit::New | workspace::AgentHit::SessionMore | workspace::AgentHit::SessionHistory | workspace::AgentHit::SessionArchive | workspace::AgentHit::Send | workspace::AgentHit::Follow | workspace::AgentHit::Status | workspace::AgentHit::Copy(_) | workspace::AgentHit::PatchPreview)
                 | Hover::RightSidebarButton
                 | Hover::Tab(..)
                 | Hover::TabList

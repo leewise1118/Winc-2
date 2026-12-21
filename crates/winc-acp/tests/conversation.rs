@@ -26,10 +26,22 @@ fn run_mock_agent() {
         init.get("method").and_then(Json::as_str),
         Some("initialize")
     );
+    assert!(
+        init.get("params")
+            .unwrap()
+            .get("clientCapabilities")
+            .unwrap()
+            .get("_meta")
+            .unwrap()
+            .get("terminal_output")
+            .unwrap()
+            .as_bool()
+            .unwrap()
+    );
     let load = env::args().nth(2).is_some();
     writeln!(
         out,
-        r#"{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{"loadSession":{load}}}}}}}"#
+        r#"{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"_meta":{{"steering":{{"supported":true}}}},"agentCapabilities":{{"promptCapabilities":{{"image":true}},"loadSession":{load}}}}}}}"#
     )
     .unwrap();
     out.flush().unwrap();
@@ -103,6 +115,18 @@ fn run_mock_agent() {
                 .and_then(|b| b.get("text"))
                 .and_then(Json::as_str)
                 .unwrap_or("");
+            if text == "world" {
+                let image = &msg
+                    .get("params")
+                    .unwrap()
+                    .get("prompt")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()[1];
+                assert_eq!(image.get("data").unwrap().as_str(), Some("AAECAw=="));
+                assert_eq!(image.get("mimeType").unwrap().as_str(), Some("image/png"));
+                assert_eq!(image.get("type").unwrap().as_str(), Some("image"));
+            }
             if text == "approve" {
                 let request = r#"{"jsonrpc":"2.0","id":"req","method":"session/request_permission","params":{"sessionId":"sess-1","options":[{"optionId":"yes","name":"Allow once"}]}}"#;
                 writeln!(out, "{request}").unwrap();
@@ -130,6 +154,37 @@ fn run_mock_agent() {
                 writeln!(
                     out,
                     r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"sess-1","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"working..."}}}}}}}}"#
+                )
+                .unwrap();
+                out.flush().unwrap();
+                let steer = read().expect("steer");
+                assert_eq!(
+                    steer.get("method").and_then(Json::as_str),
+                    Some("_session/steering")
+                );
+                let params = steer.get("params").unwrap();
+                assert_eq!(
+                    params
+                        .get("_meta")
+                        .unwrap()
+                        .get("steering")
+                        .unwrap()
+                        .get("idleBehavior")
+                        .unwrap()
+                        .as_str(),
+                    Some("promptRequired")
+                );
+                assert_eq!(
+                    params.get("prompt").unwrap().as_array().unwrap()[0]
+                        .get("text")
+                        .unwrap()
+                        .as_str(),
+                    Some("adjust")
+                );
+                let sid = steer.get("id").unwrap().compact();
+                writeln!(
+                    out,
+                    r#"{{"jsonrpc":"2.0","id":{sid},"result":{{"outcome":"injected"}}}}"#
                 )
                 .unwrap();
                 out.flush().unwrap();
@@ -245,8 +300,23 @@ fn main() {
             })
         });
     }
+    assert!(
+        connected
+            .iter()
+            .any(|e| matches!(e, winc_acp::Event::SteeringSupport))
+    );
     // First turn: chunked streaming response.
-    client.prompt("world").unwrap();
+    assert!(
+        connected
+            .iter()
+            .any(|e| matches!(e, winc_acp::Event::ImageSupport))
+    );
+    client
+        .prompt_with_images(
+            vec!["world".into()],
+            vec![("image/png".into(), vec![0, 1, 2, 3])],
+        )
+        .unwrap();
     let turn1 = wait_events(&client, |ev| {
         ev.iter()
             .any(|e| matches!(e, winc_acp::Event::TurnFinished { .. }))
@@ -285,6 +355,14 @@ fn main() {
             |e| matches!(e, winc_acp::Event::TextDelta { text, .. } if text.contains("working...")),
         )
     });
+    let sid = client.steer(vec!["adjust".into()], vec![]).unwrap();
+    let ack = wait_events(&client, |ev| {
+        ev.iter().any(|e|matches!(e,winc_acp::Event::Setting(n,Ok(data)) if *n==sid && data.contains("injected")))
+    });
+    assert!(
+        !ack.iter()
+            .any(|e| matches!(e, winc_acp::Event::TurnFinished { .. }))
+    );
     client.cancel().unwrap();
     let cancelled = wait_events(&client, |ev| {
         ev.iter()
