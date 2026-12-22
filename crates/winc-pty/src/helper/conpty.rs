@@ -69,6 +69,8 @@ pub struct Command<'a> {
     pub size: Size,
     /// 启动前终端中已有预填内容（恢复的历史输出或横幅），发布版 ConPTY 需继承该光标位置。
     pub inherit_cursor: bool,
+    /// 保留主线程，在调试器下发断点以后恢复。
+    pub suspended: bool,
 }
 
 /// 缓冲区里还没取走的字节的上限（字节，4 MiB）：到了上限读线程等事件循环取走再读。
@@ -124,8 +126,11 @@ pub struct Pty {
     input: Arc<Outgoing>,
     /// 读线程放进来的输出。
     output: Arc<Buffer>,
+    /// 直接启动的进程号。
+    pub pid: u32,
     /// shell 的进程。
     process: OwnedHandle,
+    primary: Option<OwnedHandle>,
     /// shell 和它启动的所有进程所在的作业。
     ///
     /// 挂断之前带有 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`：辅助进程意外退出时句柄随之关闭，系统
@@ -156,14 +161,16 @@ impl Pty {
         };
         drop((input_read, output_write));
         let (api, console) = created?;
-        let pty = start(command, console).map(|(process, job)| Pty {
+        let pty = start(command, console).map(|(process, job, pid, primary)| Pty {
+            primary,
+            pid,
             api,
             console: Mutex::new(Some(console)),
             input: write_in_background(File::from(input)),
             output: Arc::default(),
             process,
             job,
-            all: AtomicBool::new(false),
+            all: AtomicBool::new(command.suspended),
         });
         let pty = match pty {
             Ok(pty) => pty,
@@ -177,6 +184,22 @@ impl Pty {
         read_in_background(File::from(output), pty.output.clone());
         watch_exit(&pty.process);
         Ok(pty)
+    }
+
+    /// 只恢复由本终端创建并挂起的主线程；重复的消息不影响后续断点。
+    ///
+    /// # Errors
+    /// 恢复失败时终止作业，并报告系统错误。
+    pub fn resume_debug(&mut self) -> io::Result<()> {
+        if let Some(thread) = self.primary.take() {
+            // SAFETY: 句柄来自 CreateProcessW，由本地变量持有至调用完成。
+            if unsafe { ResumeThread(thread.as_raw_handle() as HANDLE) } == u32::MAX {
+                let error = io::Error::last_os_error();
+                self.kill(false);
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// 取走读线程读到的输出；还没有时返回 `WouldBlock`，读到结尾时返回 `Ok(0)`。
@@ -567,7 +590,10 @@ fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
 }
 
 /// 在伪终端 `console` 中启动 `command` 并放进新建的作业，返回（进程，作业）。
-fn start(command: &Command<'_>, console: HPCON) -> io::Result<(OwnedHandle, OwnedHandle)> {
+fn start(
+    command: &Command<'_>,
+    console: HPCON,
+) -> io::Result<(OwnedHandle, OwnedHandle, u32, Option<OwnedHandle>)> {
     let mut line = command_line(command);
     let env = environment_block(command.env);
     let cwd = wide(&String::from_utf8_lossy(command.cwd));
@@ -648,6 +674,15 @@ fn start(command: &Command<'_>, console: HPCON) -> io::Result<(OwnedHandle, Owne
             ) != 0
         }
     });
+    if command.suspended {
+        if !assigned {
+            let error = job.err().unwrap_or_else(io::Error::last_os_error);
+            // SAFETY: 创建的挂起子进程还没有开始运行；缺少作业保护时不允许附加。
+            unsafe { TerminateProcess(process.as_raw_handle() as HANDLE, 1) };
+            return Err(error);
+        }
+        return Ok((process, job?, info.dwProcessId, Some(thread)));
+    }
     // SAFETY: 线程句柄由 `thread` 持有、有效；只恢复一次，放不进作业时进程也照常运行。
     unsafe { ResumeThread(thread.as_raw_handle() as HANDLE) };
     if !assigned {
@@ -655,7 +690,7 @@ fn start(command: &Command<'_>, console: HPCON) -> io::Result<(OwnedHandle, Owne
         // 关闭伪终端让它退出。
         eprintln!("winc-pty: 无法把终端里的进程放进作业");
     }
-    Ok((process, job?))
+    Ok((process, job?, info.dwProcessId, None))
 }
 
 /// 创建一个关掉句柄时结束其中所有进程的作业。

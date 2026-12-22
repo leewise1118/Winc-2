@@ -101,7 +101,7 @@ impl App {
         }
         match self.focus {
             Focus::SearchDialog | Focus::SearchMask if self.search_dialog_normal() => false,
-            Focus::Terminal => self.terminal.tab().is_some_and(|t| t.ended.is_none()),
+            Focus::Terminal => self.terminal.input_tab().is_some_and(|t| t.ended.is_none()),
             Focus::Editor
                 if self
                     .vim_mode()

@@ -4,6 +4,9 @@
 //! `view/` 读取这些状态绘制一帧。事件从 `winit` 的事件循环进入，经 `keyboard`、`mouse` 转成
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
+/// Debug adapters, breakpoints, and dockable debugger views.
+pub(crate) mod debug;
+
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -155,6 +158,10 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// Debug adapter or launch worker has data ready.
+    Dap,
+    /// Debug configuration trust decision.
+    DebugApproved(bool),
     /// 语言服务器有事件等待本窗口处理。
     Lsp(u64),
     /// 后台完成服务器查找、项目估算或进程采样。
@@ -525,6 +532,8 @@ pub enum UserEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Agent,
+    DebugPanel,
+    DebugInput,
     Editor,
     Tree,
     /// 文件树上方的过滤框。
@@ -889,6 +898,7 @@ pub struct App {
     // 编辑器、配置和历史
     /// 打开的文档、工作区、光标和选区。
     pub editor: Editor,
+    pub(crate) debug: debug::DebugState,
     pub(crate) snippet: Option<Box<editor::snippet::Session>>,
     /// 本窗口的语言服务器和文档同步状态。
     pub(crate) lsp: lsp::Manager,

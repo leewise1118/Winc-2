@@ -367,6 +367,7 @@ impl App {
     ///
     /// 保留面板高度和检测到的 shell；后者与面板无关，设置中的「默认 Shell」菜单仍需列出。
     pub(crate) fn stop_terminal(&mut self) {
+        self.stop_debug_terminal();
         self.clear_run_problems();
         let documents: Vec<_> = self
             .terminal
@@ -613,6 +614,8 @@ impl App {
                     (Some(o.name), o.replay, Some(o.record))
                 });
                 client.send(&ToHelper::Spawn {
+                    suspended: false,
+                    overrides: vec![],
                     tab: id,
                     program: launch.program,
                     args: launch.args,
@@ -700,6 +703,8 @@ impl App {
                 t.next_id = t.next_id.wrapping_add(1);
                 let id = t.next_id;
                 client.send(&ToHelper::Spawn {
+                    suspended: false,
+                    overrides: vec![],
                     tab: id,
                     program: start.launch.program,
                     args: start.launch.args,
@@ -767,6 +772,7 @@ impl App {
     /// 只有消息改变了界面上的内容时才重绘：后台标签和收起的面板持续发送标题、进程、命令块时不重绘
     /// 窗口。提示通过 `notify`、`flash` 显示，它们自行请求重绘。
     pub(in crate::app) fn poll_terminal(&mut self) {
+        self.poll_debug_terminal();
         let before = self.terminal.visible_state();
         let mut shown = false;
         loop {
@@ -956,6 +962,7 @@ impl App {
                 blocks,
                 early,
             } => self.terminal_blocks(id, blocks, early),
+            FromHelper::Spawned { .. } => {}
             FromHelper::Process { tab: id, name } => {
                 if let Some(tab) = t.by_id(id) {
                     tab.process = name;
@@ -1035,7 +1042,7 @@ impl App {
     clippy::disallowed_methods,
     reason = "只访问本机：辅助进程与主程序在同一目录"
 )]
-fn helper_path() -> Option<PathBuf> {
+pub(super) fn helper_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("WINC_PTY") {
         return Some(path.into());
     }
@@ -1462,6 +1469,7 @@ fn message_tab(message: &FromHelper) -> Option<u16> {
         | FromHelper::History { tab, .. }
         | FromHelper::Event { tab, .. }
         | FromHelper::Blocks { tab, .. }
+        | FromHelper::Spawned { tab, .. }
         | FromHelper::Process { tab, .. }
         | FromHelper::Exited { tab, .. }
         | FromHelper::Disconnected { tab }

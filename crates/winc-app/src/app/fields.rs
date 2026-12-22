@@ -61,6 +61,8 @@ impl App {
             Focus::KeySearch => Some(&mut self.settings.keys_query),
             Focus::PluginSearch => Some(&mut self.settings.plugin_query),
             Focus::SettingsSearch => Some(&mut self.settings.search),
+            Focus::DebugInput => Some(&mut self.debug.field),
+            Focus::DebugPanel => None,
             Focus::LogFilter => Some(&mut self.git.log.filter),
             Focus::TreeFilter => self.panels.tree.filter.as_mut(),
             Focus::LogBranchSearch => Some(&mut self.git.log.branch_filter),

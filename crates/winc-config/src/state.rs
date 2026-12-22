@@ -277,6 +277,10 @@ pub struct Session {
     pub active: Option<usize>,
     /// 各文件的书签（行号从 0 起），包括当前未打开的文件。
     pub bookmarks: Vec<(PathBuf, Vec<usize>)>,
+    /// 按文档路径组织的断点。行号、条件等由调试界面解释。
+    pub breakpoints: Vec<(PathBuf, Vec<Json>)>,
+    /// 调试面板的分组、停靠位置、当前页和比例。默认布局不记录。
+    pub debug_layout: Option<Json>,
     /// 各文件的大纲中收起的符号，包括当前未打开的文件；没有收起符号的文件不记录。
     ///
     /// 每个符号记为从最外层上级到自身的名字，以 `\u{1f}`（单元分隔符）连接。

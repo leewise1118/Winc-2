@@ -846,6 +846,27 @@ pub fn menu(frame: &mut Frame<'_>, icon: LineIcon, center: (f32, f32), color: Co
     frame.stroke(strokes.as_slice(), STROKE, color, clip);
 }
 
+/// 嵌入式调试控制栏。启动与继续共用播放图标。
+pub(crate) fn debug_control(
+    frame: &mut Frame<'_>,
+    center: (f32, f32),
+    command: &str,
+    color: Color,
+    clip: Rect,
+) {
+    let icon = match command {
+        "start" | "continue" => return play(frame, center, color, clip),
+        "restart" => return refresh(frame, center, color, clip),
+        "stop" => return stop(frame, center, color, clip),
+        "pause" => OwnIcon::DebugPause,
+        "next" => OwnIcon::StepOver,
+        "stepIn" => OwnIcon::StepIn,
+        "stepOut" => OwnIcon::StepOut,
+        _ => return,
+    };
+    menu(frame, LineIcon::Own(icon), center, color, clip);
+}
+
 /// 绘制终端图标：与侧栏开关尺寸相同的圆角框，内部为提示符 `>_`。
 pub fn terminal(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     let icon = Icon::Terminal;

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 /// 借用消息缓冲区中的一个完整 JSON 值。
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Value<'a>(
+pub struct Value<'a>(
     /// 包含外层定界符的值原文。
     pub &'a str,
 );

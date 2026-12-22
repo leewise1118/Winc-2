@@ -156,7 +156,12 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         let cy = bar.y + bar.h / 2.0;
         icons::magnifier(frame, (x, cy), p.text_dim, bar);
 
-        let total = if app_mut.overlays.picker.folders {
+        let total = if app_mut.overlays.picker.process.is_some() {
+            t!(
+                "debug-process-count",
+                count = app_mut.overlays.picker.hits.len()
+            )
+        } else if app_mut.overlays.picker.folders {
             t!("workspace-picker-folders-new-window").to_owned()
         } else if app_mut.overlays.picker.recent_files {
             t!(
@@ -215,7 +220,9 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
     let text_w = (hint_x - 12.0 - text_x).min(bar.w - PICKER_TEXT_X - 100.0);
     let text_area = Rect::new(text_x, bar.y, text_w.max(0.0), bar.h);
 
-    let placeholder = if app.overlays.picker.folders {
+    let placeholder = if app.overlays.picker.process.is_some() {
+        t!("debug-process-placeholder")
+    } else if app.overlays.picker.folders {
         t!("workspace-picker-folders-placeholder")
     } else if app.overlays.picker.recent_files {
         t!("workspace-picker-recent-files-placeholder")
@@ -280,6 +287,49 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
     }
     if app.overlays.picker.languages {
         draw_language_rows(app, frame, &parts);
+        return;
+    }
+    if let Some(list) = &app.overlays.picker.process {
+        let picker = &app.overlays.picker;
+        let scroll = drawn_scroll(picker.scroll);
+        if picker.hits.is_empty() {
+            let message = if list.loading() {
+                t!("debug-process-loading")
+            } else {
+                t!("debug-process-empty")
+            };
+            let row = parts.row(0, 0.0);
+            ui_text(
+                frame,
+                app,
+                row.x + PICKER_TEXT_X,
+                row,
+                message,
+                p.text_dim,
+                parts.list,
+            );
+        }
+        for i in parts.visible(scroll, picker.hits.len()) {
+            let Some((pid, name)) = list.rows.get(picker.hits[i]) else {
+                continue;
+            };
+            let row = parts.row(i, scroll);
+            let clip = row.intersect(parts.list);
+            draw_pick_row(app, frame, row, i, clip);
+            let label = format!("PID {pid}");
+            let x = row.right() - 14.0 - frame.measure(Font::ui(app.fonts.ui_small), &label);
+            ui_text_small(frame, app, x, row, &label, p.text_muted, clip);
+            let name_clip = Rect::new(clip.x, clip.y, (x - 10.0 - clip.x).max(0.0), clip.h);
+            ui_text(
+                frame,
+                app,
+                row.x + PICKER_TEXT_X,
+                row,
+                name,
+                p.text,
+                name_clip,
+            );
+        }
         return;
     }
     if app.overlays.picker.python.is_some() {

@@ -27,6 +27,9 @@ pub(super) mod kind {
     pub const RECORD: u8 = 10;
     /// 取一段输出。
     pub const OUTPUT: u8 = 11;
+    /// 恢复为调试器保留的主线程。
+    #[cfg(windows)]
+    pub const RESUME: u8 = 12;
 
     /// 握手，辅助进程启动后的第一条消息。
     pub const HELLO: u8 = 64;
@@ -48,6 +51,8 @@ pub(super) mod kind {
     pub const BLOCKS: u8 = 71;
     /// 伪终端断开。
     pub const DISCONNECTED: u8 = 72;
+    /// 伪终端进程创建成功。
+    pub const SPAWNED: u8 = 73;
 }
 
 impl Message for ToHelper {
@@ -55,7 +60,14 @@ impl Message for ToHelper {
         let mut w = Writer::begin(out);
 
         match self {
+            #[cfg(windows)]
+            ToHelper::Resume { tab } => {
+                w.u8(kind::RESUME);
+                w.u16(*tab);
+            }
             ToHelper::Spawn {
+                suspended,
+                overrides,
                 tab,
                 program,
                 args,
@@ -70,6 +82,7 @@ impl Message for ToHelper {
                 record,
             } => {
                 w.u8(kind::SPAWN);
+                w.bool(*suspended);
                 w.u16(*tab);
                 w.bool(program.is_some());
                 w.bytes(program.as_deref().unwrap_or_default());
@@ -81,6 +94,11 @@ impl Message for ToHelper {
                 w.bytes(cwd);
                 w.u32(env.len() as u32);
                 for (key, value) in env {
+                    w.bytes(key);
+                    w.bytes(value);
+                }
+                w.u32(overrides.len() as u32);
+                for (key, value) in overrides {
                     w.bytes(key);
                     w.bytes(value);
                 }
@@ -166,7 +184,10 @@ impl Message for ToHelper {
         let mut r = Reader::new(data);
 
         let message = match r.u8()? {
+            #[cfg(windows)]
+            kind::RESUME => ToHelper::Resume { tab: r.u16()? },
             kind::SPAWN => {
+                let suspended = r.bool()?;
                 let tab = r.u16()?;
                 let has_program = r.bool()?;
                 let program = r.bytes()?.to_vec();
@@ -178,7 +199,12 @@ impl Message for ToHelper {
                 let env = (0..r.count()?)
                     .map(|_| Ok((r.bytes()?.to_vec(), r.bytes()?.to_vec())))
                     .collect::<Result<_, _>>()?;
+                let overrides = (0..r.count()?)
+                    .map(|_| Ok((r.bytes()?.to_vec(), r.bytes()?.to_vec())))
+                    .collect::<Result<_, _>>()?;
                 ToHelper::Spawn {
+                    suspended,
+                    overrides,
                     tab,
                     program: has_program.then_some(program),
                     args,
@@ -322,6 +348,11 @@ impl Message for FromHelper {
                 }
                 w.bool(*early);
             }
+            FromHelper::Spawned { tab, pid } => {
+                w.u8(kind::SPAWNED);
+                w.u16(*tab);
+                w.u32(*pid);
+            }
             FromHelper::Process { tab, name } => {
                 w.u8(kind::PROCESS);
                 w.u16(*tab);
@@ -420,6 +451,10 @@ impl Message for FromHelper {
                 tab: r.u16()?,
                 blocks: r.list(Reader::block)?,
                 early: r.bool()?,
+            },
+            kind::SPAWNED => FromHelper::Spawned {
+                tab: r.u16()?,
+                pid: r.u32()?,
             },
             kind::PROCESS => FromHelper::Process {
                 tab: r.u16()?,

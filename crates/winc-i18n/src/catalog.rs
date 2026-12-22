@@ -18,6 +18,7 @@ macro_rules! catalog {
 
 catalog![
     "common",
+    "debug",
     "commands",
     "editor",
     "workspace",

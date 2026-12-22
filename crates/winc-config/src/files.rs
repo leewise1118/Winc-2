@@ -1,5 +1,7 @@
 //! 配置、状态和文档共用的文件操作：winc 的配置目录、原子写入用的临时文件和落盘。
 
+pub mod wsl;
+
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

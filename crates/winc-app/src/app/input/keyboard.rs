@@ -80,6 +80,12 @@ impl App {
         if event.state != ElementState::Pressed {
             return;
         }
+        if self.overlays.alert.is_none()
+            && let Key::Named(key) = &event.logical_key
+            && self.debug_menu_key(*key)
+        {
+            return;
+        }
         if self.lsp_tip_key(event) {
             return;
         }
@@ -234,6 +240,14 @@ impl App {
         }
 
         match self.focus {
+            Focus::DebugPanel => if let Key::Named(key)=event.logical_key {self.debug_panel_key(key);},
+            Focus::DebugInput => match &event.logical_key {
+                Key::Named(NamedKey::Enter)=>self.submit_debug_input(),
+                Key::Named(NamedKey::Escape)=>self.set_focus(Focus::Editor),
+                Key::Named(NamedKey::ArrowUp)=>self.edit_field(|f|f.recall(true)),
+                Key::Named(NamedKey::ArrowDown)=>self.edit_field(|f|f.recall(false)),
+                _=>self.on_key_field(event,&base,cmd),
+            },
             Focus::Agent => {}
             Focus::Editor => self.on_key_editor(&EditorKey::of(event), cmd),
             Focus::Search | Focus::Replace => self.on_key_search(event, &base, cmd),

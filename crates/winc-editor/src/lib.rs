@@ -51,6 +51,7 @@ pub use editing::search::{
 };
 pub use editing::{paste, scopes, snippet};
 pub use navigation::bookmarks::{BookmarkMap, Bookmarks};
+pub use navigation::breakpoints::{Breakpoint, BreakpointMap, Breakpoints};
 pub use navigation::{bookmarks, definition, goto, keypath, links, symbols, usages};
 pub use tools::{ai, format, host, http, latex, remote_env, shell, wsl};
 pub use winc_search::{DEFAULT_EXCLUDE, rules_for, set_exclude};
@@ -108,6 +109,8 @@ pub struct Editor {
     /// 打开文件时移入对应文档，关闭标签时从文档取回。无法打开的文件（占位标签）没有文本，
     /// 其书签保留在此处，「重试」打开成功后再移入。
     pub bookmarks: BookmarkMap,
+    /// 未加载的文件的源码断点。
+    breakpoints: BreakpointMap,
     /// 未打开文件中折叠的块，键为文件的规范路径；打开文件时移入文档，关闭标签时取回。
     pub folds: FoldMap,
     /// 各类可预览的文件读取完成时采用的显示方式（[`Editor::finish_load`]），按
@@ -135,6 +138,7 @@ impl Default for Editor {
             diff_collapse: true,
             diff_indent_heuristic: true,
             bookmarks: BookmarkMap::new(),
+            breakpoints: BreakpointMap::new(),
             folds: FoldMap::new(),
             preview_defaults: [PreviewMode::Source; PreviewKind::ALL.len()],
             next_id: 0,
@@ -333,6 +337,12 @@ impl Editor {
             fresh.set_preview_mode(mode);
         }
         adopt_bookmarks(&mut self.bookmarks, &mut fresh);
+        if fresh.unsupported.is_none()
+            && let Some(path) = &fresh.path
+            && let Some(points) = self.breakpoints.remove(path)
+        {
+            fresh.breakpoints = points;
+        }
         adopt_folds(&mut self.folds, &mut fresh, self.tab_width);
         replace_document(doc, fresh, self.file_associations.as_deref());
         Some(index)
@@ -912,6 +922,12 @@ impl Editor {
     fn forget(&mut self, index: usize) -> Document {
         let document = self.documents.remove(index);
         if let Some(path) = &document.path
+            && !document.breakpoints.is_empty()
+        {
+            self.breakpoints
+                .insert(path.clone(), document.breakpoints.clone());
+        }
+        if let Some(path) = &document.path
             && !document.bookmarks().is_empty()
         {
             self.bookmarks
@@ -1019,6 +1035,16 @@ impl Editor {
                 self.bookmarks.insert(new, marks);
             }
         }
+        let moved: Vec<_> = self
+            .breakpoints
+            .keys()
+            .filter_map(|old| Some((old.clone(), rebase(old, &from, &to)?)))
+            .collect();
+        for (old, new) in moved {
+            if let Some(points) = self.breakpoints.remove(&old) {
+                self.breakpoints.insert(new, points);
+            }
+        }
         let moved: Vec<PathBuf> = self.folds.keys().cloned().collect();
         for old in moved {
             if let (Some(new), Some(folds)) = (rebase(&old, &from, &to), self.folds.remove(&old)) {
@@ -1072,6 +1098,7 @@ impl Editor {
     pub fn open_folder(&mut self, path: &Path) -> std::io::Result<()> {
         self.workspace = Some(Workspace::open(path)?);
         self.bookmarks.clear();
+        self.breakpoints.clear();
         self.folds.clear();
         Ok(())
     }
@@ -1085,6 +1112,7 @@ impl Editor {
     pub fn open_folder_later(&mut self, path: &Path) -> std::io::Result<()> {
         self.workspace = Some(Workspace::open_later(path)?);
         self.bookmarks.clear();
+        self.breakpoints.clear();
         self.folds.clear();
         Ok(())
     }
@@ -1235,6 +1263,9 @@ fn replace_document(
     fresh.revision += slot.revision + 1;
     if fresh.path == slot.path {
         fresh.opened_path = slot.opened_path.take();
+        if fresh.breakpoints.is_empty() {
+            fresh.breakpoints = std::mem::take(&mut slot.breakpoints);
+        }
     }
     if let Some(language) = slot.chosen_language() {
         fresh.choose_window_language(language, associations);

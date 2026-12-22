@@ -33,6 +33,18 @@ pub(super) fn session_json(session: &Session) -> Json {
         });
         items.push(("bookmarks", Json::Object(files.collect())));
     }
+    if !session.breakpoints.is_empty() {
+        let files = session.breakpoints.iter().map(|(file, points)| {
+            (
+                file.to_string_lossy().into_owned(),
+                Json::Array(points.clone()),
+            )
+        });
+        items.push(("breakpoints", Json::Object(files.collect())));
+    }
+    if let Some(layout) = &session.debug_layout {
+        items.push(("debugLayout", layout.clone()));
+    }
     if !session.folds.is_empty() {
         let files = session.folds.iter().map(|(file, blocks)| {
             let pair = |&(start, end): &(usize, usize)| {
@@ -329,6 +341,21 @@ pub(super) fn read_session(
         tabs,
         active,
         bookmarks,
+        breakpoints: s
+            .get("breakpoints")
+            .and_then(Json::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(path, value)| {
+                let points = value.as_array()?;
+                (!path.is_empty() && !points.is_empty())
+                    .then(|| (PathBuf::from(path), points.to_vec()))
+            })
+            .collect(),
+        debug_layout: s
+            .get("debugLayout")
+            .filter(|j| j.as_object().is_some())
+            .cloned(),
         outline,
         folds,
         terminal,

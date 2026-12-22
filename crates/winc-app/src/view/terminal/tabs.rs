@@ -70,6 +70,7 @@ fn draw_search_tab(
 /// 辅助标签上的名字。
 pub(super) fn aux_label(tab: AuxTab) -> &'static str {
     match tab {
+        AuxTab::Debug=>"Debug",
         AuxTab::Outline => winc_i18n::t!("workspace-outline-title"),
         AuxTab::Result(None) => winc_i18n::t!("workspace-search-dock-tab"),
         AuxTab::Result(Some(kind)) => kind.title(),

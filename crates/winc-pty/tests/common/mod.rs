@@ -151,7 +151,7 @@ impl Client {
     /// # Panics
     ///
     /// 读线程已经退出时 panic。
-    fn recv_within(&mut self, wait: Duration) -> Option<FromHelper> {
+    pub(crate) fn recv_within(&mut self, wait: Duration) -> Option<FromHelper> {
         let message = match self.rx.recv_timeout(wait) {
             Ok(message) => message,
             Err(mpsc::RecvTimeoutError::Timeout) => return None,
@@ -226,6 +226,8 @@ impl Client {
     /// 在标签 `tab` 里启动 `program`，环境里带一项 `WINC_SECRET` 用来检查它不会被带进 shell。
     pub fn spawn(&mut self, tab: u16, program: &str, args: &[&str]) {
         self.send(ToHelper::Spawn {
+            suspended: false,
+            overrides: vec![],
             tab,
             program: Some(program.into()),
             args: args.iter().map(|a| a.as_bytes().to_vec()).collect(),
@@ -278,6 +280,8 @@ impl Client {
     ) {
         use std::os::unix::ffi::OsStrExt;
         self.send(ToHelper::Spawn {
+            suspended: false,
+            overrides: vec![],
             tab,
             program: Some(program.into()),
             args: vec![],

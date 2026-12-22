@@ -461,6 +461,7 @@ impl App {
 
     pub(crate) fn sidebar_view_on_right(&self, view: SidebarView) -> bool {
         match view {
+            SidebarView::Debug => Some(self.panels.sidebar.debug_right),
             SidebarView::Files => self.config.ui_files_on_right,
             SidebarView::Search => self.config.ui_search_on_right,
             SidebarView::Agent => return self.config.ui_agent_on_right.unwrap_or(true),
@@ -469,16 +470,51 @@ impl App {
         .unwrap_or(false)
     }
 
+    pub(crate) fn sidebar_has_view(&self, view: SidebarView, right: bool) -> bool {
+        match view {
+            SidebarView::Debug if right => !self.debug.layout.right.is_empty(),
+            SidebarView::Debug => !self.debug.layout.left.is_empty(),
+            _ => self.sidebar_view_on_right(view) == right,
+        }
+    }
+
+    pub(crate) fn show_debug_sidebar(&mut self, right: bool) {
+        if !self.sidebar_has_view(SidebarView::Debug, right) {
+            return;
+        }
+        let sidebar = &mut self.panels.sidebar;
+        if sidebar.view == SidebarView::Debug && sidebar.debug_right != right {
+            sidebar.side_views[usize::from(sidebar.debug_right)] = Some(SidebarView::Debug);
+            sidebar.view_slide = None;
+        }
+        sidebar.debug_right = right;
+        self.set_sidebar_view(SidebarView::Debug);
+        if !self.sidebar_open_side(right) {
+            self.set_sidebar_side(right, true);
+        }
+        if self.focus_on_sidebar_side(right) {
+            self.set_focus(Focus::Editor);
+        }
+        self.relayout();
+        self.request_redraw();
+    }
+
     pub(crate) fn sidebar_active_view(&self, right: bool) -> Option<SidebarView> {
         let views = self.sidebar_views();
-        let matches = |view| self.sidebar_view_on_right(view) == right && views.contains(&view);
+        let matches = |view| self.sidebar_has_view(view, right) && views.contains(&view);
         let current = self.panels.sidebar.view;
-        if self.sidebar_view_on_right(current) == right {
+        if self.sidebar_view_on_right(current) == right && self.sidebar_has_view(current, right) {
             Some(current)
         } else {
             self.panels.sidebar.side_views[usize::from(right)]
                 .filter(|view| matches(*view))
-                .or_else(|| views.into_iter().find(|view| self.sidebar_view_on_right(*view) == right))
+                .or_else(|| {
+                    // 未打开调试时，移走最后一个普通标签仍应收起这一侧。
+                    views.into_iter().find(|&view| {
+                        self.sidebar_has_view(view, right)
+                            && (view != SidebarView::Debug || self.debug.visible)
+                    })
+                })
         }
     }
 
@@ -487,6 +523,11 @@ impl App {
     }
 
     pub(crate) fn sidebar_view_shown(&self, view: SidebarView) -> bool {
+        if view == SidebarView::Debug {
+            return [false, true].into_iter().any(|right| {
+                self.sidebar_active_view(right) == Some(view) && self.sidebar_open_side(right)
+            });
+        }
         self.sidebar_active_view(self.sidebar_view_on_right(view)) == Some(view)
             && self.sidebar_view_rect(view).w > 0.0
     }
@@ -512,6 +553,7 @@ impl App {
         let on_right = !self.sidebar_view_on_right(view);
         let right = Some(on_right);
         match view {
+            SidebarView::Debug => return,
             SidebarView::Files => self.config.ui_files_on_right = right,
             SidebarView::Search => self.config.ui_search_on_right = right,
             SidebarView::Agent => self.config.ui_agent_on_right = right,

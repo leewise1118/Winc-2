@@ -452,6 +452,7 @@ impl App {
         let focus = match (next, active) {
             (true, Some(SidebarView::Files)) => Focus::Tree,
             (true, Some(SidebarView::Search)) => Focus::GlobalQuery,
+            (true, Some(SidebarView::Debug)) => Focus::Editor,
             (true, Some(SidebarView::Agent)) => Focus::Agent,
             (true, Some(SidebarView::Commit)) => self.commit_view_focus(),
             (true, None) => return,

@@ -300,7 +300,9 @@ impl App {
             || self.snippet_completion_available()
             || self.manifest_active()
             || self.lsp.completion.active();
-        let a = hover.then(|| self.lsp_hover_tick(now)).flatten();
+        let a = (hover || self.debug.phase == crate::app::debug::Phase::Paused)
+            .then(|| self.lsp_hover_tick(now))
+            .flatten();
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
         let c = completion_active
             .then(|| self.lsp_completion_tick(now))

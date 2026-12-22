@@ -39,7 +39,11 @@ fn to_helper() -> Vec<ToHelper> {
         height: 768,
     };
     vec![
+        #[cfg(windows)]
+        ToHelper::Resume { tab: 7 },
         ToHelper::Spawn {
+            suspended: true,
+            overrides: vec![(b"TEST".to_vec(), b"x=y z".to_vec())],
             tab: 7,
             program: Some(b"/bin/zsh".to_vec()),
             args: vec![b"-c".to_vec(), vec![0xff, 0]],
@@ -54,6 +58,8 @@ fn to_helper() -> Vec<ToHelper> {
             record: Some("/tmp/记录/1".into()),
         },
         ToHelper::Spawn {
+            suspended: false,
+            overrides: vec![],
             tab: 8,
             program: None,
             args: vec![],
@@ -275,6 +281,10 @@ fn from_helper() -> Vec<FromHelper> {
                 line: 0,
                 col: 0,
             },
+        },
+        FromHelper::Spawned {
+            tab: 1,
+            pid: 123456,
         },
         FromHelper::Process {
             tab: 1,

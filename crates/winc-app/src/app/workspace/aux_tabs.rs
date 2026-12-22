@@ -33,6 +33,7 @@ const DROP_EDGE: f32 = 96.0;
 /// 面板标签栏上的一个辅助标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AuxTab {
+    Debug,
     /// 大纲。
     Outline,
     /// 结果标签，见 [`ResultTab`]。
@@ -40,6 +41,16 @@ pub(crate) enum AuxTab {
 }
 
 impl App {
+    pub(crate) fn show_debug_panel(&mut self){
+        let dock=self.aux_tab_dock(AuxTab::Debug);
+        self.hide_aux_tab(dock);
+        self.debug.visible=true;
+        self.debug.in_panel=true;
+        self.reveal_aux_panel(dock);
+        self.relayout();
+        self.request_redraw();
+    }
+
     /// 大纲作为辅助标签显示在辅助栏中（`editor.outlinePosition` 为 `bottom` 或 `right`），而不是
     /// 在文件树下方。
     pub(crate) fn outline_docked(&self) -> bool {
@@ -57,6 +68,7 @@ impl App {
     /// 辅助标签 `tab` 是否在右侧的辅助栏。
     pub(crate) fn aux_tab_right(&self, tab: AuxTab) -> bool {
         match tab {
+            AuxTab::Debug => false,
             AuxTab::Outline => self.config.outline_position == Some(OutlinePosition::Right),
             AuxTab::Result(tab) => self.result_tab_right(tab),
         }
@@ -75,7 +87,7 @@ impl App {
     pub(crate) fn aux_tabs_in(&self, dock: Dock) -> Vec<AuxTab> {
         let outline = self.outline_docked().then_some(AuxTab::Outline);
         let results = self.result_tabs().into_iter().map(AuxTab::Result);
-        (outline.into_iter().chain(results))
+        (outline.into_iter().chain(results).chain(self.debug.visible.then_some(AuxTab::Debug)))
             .filter(|&tab| self.aux_tab_dock(tab) == dock)
             .collect()
     }
@@ -96,6 +108,7 @@ impl App {
 
     /// 面板 `dock` 正在显示的辅助标签；显示的是终端时为 `None`。
     pub(crate) fn shown_aux_tab_in(&self, dock: Dock) -> Option<AuxTab> {
+        if self.debug.in_panel && self.debug.visible && self.aux_tab_dock(AuxTab::Debug)==dock && self.terminal.dock_visible(dock){return Some(AuxTab::Debug);}
         let outline = AuxTab::Outline;
         let result = AuxTab::Result(self.search_dialog.pinned);
         if self.outline_tab_shown() && self.aux_tab_dock(outline) == dock {
@@ -122,6 +135,7 @@ impl App {
     /// 面板 `dock` 改为显示终端：其中的辅助标签不再显示。
     pub(in crate::app) fn hide_aux_tab(&mut self, dock: Dock) {
         match self.shown_aux_tab_in(dock) {
+            Some(AuxTab::Debug)=>self.debug.in_panel=false,
             Some(AuxTab::Outline) => self.panels.outline.in_panel = false,
             Some(AuxTab::Result(_)) => self.search_dialog.in_panel = false,
             None => {}
@@ -160,6 +174,7 @@ impl App {
     /// 显示辅助标签 `tab`。
     pub(in crate::app) fn show_aux_tab(&mut self, tab: AuxTab) {
         match tab {
+            AuxTab::Debug=>self.show_debug_panel(),
             AuxTab::Outline => self.show_outline_tab(),
             AuxTab::Result(result) => {
                 // 同一面板里的大纲换下来；别的面板里的大纲照样显示。
@@ -174,6 +189,12 @@ impl App {
     /// 关闭辅助标签 `tab`：大纲放回文件树下方，结果标签关掉。
     pub(in crate::app) fn close_aux_tab(&mut self, tab: AuxTab) {
         match tab {
+            AuxTab::Debug=>{
+                let dock=self.aux_tab_dock(tab);
+                self.debug.visible=false;
+                self.debug.in_panel=false;
+                self.after_aux_tab_closed(dock);
+            }
             AuxTab::Outline => self.set_outline_position(OutlinePosition::Sidebar),
             AuxTab::Result(tab) => self.close_result_tab(tab),
         }
@@ -216,6 +237,7 @@ impl App {
         let old = self.aux_tab_dock(tab);
         let shown = self.shown_aux_tab_in(old) == Some(tab);
         match tab {
+            AuxTab::Debug=>return,
             AuxTab::Outline => {
                 let position = if right {
                     OutlinePosition::Right

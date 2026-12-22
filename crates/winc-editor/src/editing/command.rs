@@ -334,6 +334,7 @@ impl Document {
                     text: &mut self.text,
                     folds: &mut self.folds,
                     bookmarks: &mut self.bookmarks,
+                    breakpoints: &mut self.breakpoints,
                     whole: &mut self.whole,
                     marks: &mut self.marks,
                     parked: &mut self.parked,

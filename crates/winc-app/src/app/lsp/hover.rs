@@ -31,6 +31,7 @@ pub(super) struct HoverState {
     pub(super) wake: u64,
     /// 最近一次在正文中的鼠标位置。
     point: Option<(f32, f32)>,
+    debug_frame: Option<i64>,
     /// 鼠标停稳后发起查询的时间。
     due: Option<Instant>,
     /// 查询或卡片当前附着的位置。
@@ -232,6 +233,7 @@ impl App {
 
     /// 收起说明，并取消还未处理的悬停请求。
     pub(in crate::app) fn dismiss_lsp_hover(&mut self) {
+        self.dismiss_debug_hover();
         if self.lsp.hover.anchor.take().is_some() {
             self.cancel_lsp(Lane::Hover);
             self.request_redraw();
@@ -250,6 +252,7 @@ impl App {
         }
         let in_card = self.lsp_tip_holds(TipCard::Hover);
         let point = self.hover_point().filter(|_| !in_card);
+        self.check_debug_hover(point, in_card);
         if self.lsp.hover.anchor.is_some_and(|anchor| {
             (!in_card && anchor.word.is_some_and(|word| !self.on_word(point, word)))
                 || !self
@@ -260,7 +263,8 @@ impl App {
             self.dismiss_lsp_hover();
         }
 
-        if self.lsp.hover.point != point {
+        if self.lsp.hover.point != point || self.lsp.hover.debug_frame != self.debug.frame {
+            self.lsp.hover.debug_frame = self.debug.frame;
             self.lsp.hover.point = point;
             self.lsp.hover.due = point.map(|_| now + crate::theme::TOOLTIP_DELAY);
         }
@@ -274,8 +278,12 @@ impl App {
             return None;
         }
         let at = self.pos_under(x, y)?;
-        let range = name_range(self.editor.active()?, at)?;
-        self.request_hover(range.start, Some((range.start, range.end)));
+        if let Some(range) = name_range(self.editor.active()?, at)
+            && self.lsp_any(|caps| caps.hover)
+        {
+            self.request_hover(range.start, Some((range.start, range.end)));
+        }
+        self.request_debug_hover(at);
         None
     }
 

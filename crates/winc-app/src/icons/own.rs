@@ -22,6 +22,16 @@ pub enum OwnIcon {
     Hammer,
     /// 清单：左侧上下两个勾，右侧三条横线。
     Checklist,
+    /// 调试：甲虫。
+    Debug,
+    /// 调试暂停。
+    DebugPause,
+    /// 单步跳过。
+    StepOver,
+    /// 步入函数。
+    StepIn,
+    /// 步出函数。
+    StepOut,
 }
 
 impl OwnIcon {
@@ -30,6 +40,11 @@ impl OwnIcon {
         match self {
             OwnIcon::Hammer => HAMMER,
             OwnIcon::Checklist => CHECKLIST,
+            OwnIcon::Debug => DEBUG,
+            OwnIcon::DebugPause => DEBUG_PAUSE,
+            OwnIcon::StepOver => STEP_OVER,
+            OwnIcon::StepIn => STEP_IN,
+            OwnIcon::StepOut => STEP_OUT,
         }
     }
 }
@@ -130,4 +145,57 @@ const CHECKLIST: &[Shape] = &[
     line((13.0, 6.5), (20.5, 6.5)),
     line((13.0, 12.0), (20.5, 12.0)),
     line((13.0, 17.5), (20.5, 17.5)),
+];
+
+const DEBUG: &[Shape] = &[
+    line((8.0, 2.5), (10.0, 5.0)),
+    line((16.0, 2.5), (14.0, 5.0)),
+    arc((12.0, 8.5), 4.0, 180.0, 360.0),
+    line((6.5, 8.5), (17.5, 8.5)),
+    line((6.5, 8.5), (6.5, 15.0)),
+    line((17.5, 8.5), (17.5, 15.0)),
+    arc((12.0, 15.0), 5.5, 0.0, 180.0),
+    line((12.0, 12.5), (12.0, 20.5)),
+    line((3.0, 6.0), (6.5, 9.5)),
+    line((21.0, 6.0), (17.5, 9.5)),
+    line((2.0, 13.0), (6.5, 13.0)),
+    line((22.0, 13.0), (17.5, 13.0)),
+    line((3.0, 20.0), (7.0, 17.0)),
+    line((21.0, 20.0), (17.0, 17.0)),
+];
+
+const DEBUG_PAUSE: &[Shape] = &[
+    line((7.5, 4.0), (7.5, 20.0)),
+    line((16.5, 4.0), (16.5, 20.0)),
+];
+
+// 小圆标记当前栈帧。弧线越过小圆，竖直箭头分别朝向和离开小圆。
+const STEP_OVER: &[Shape] = &[
+    arc((12.0, 14.0), 9.0, 180.0, 360.0),
+    line((21.0, 14.0), (15.0, 11.0)),
+    line((21.0, 14.0), (22.0, 7.5)),
+    Shape::Circle {
+        center: (12.0, 17.5),
+        radius: 2.0,
+    },
+];
+
+const STEP_IN: &[Shape] = &[
+    line((12.0, 2.5), (12.0, 13.0)),
+    line((6.5, 7.5), (12.0, 13.0)),
+    line((17.5, 7.5), (12.0, 13.0)),
+    Shape::Circle {
+        center: (12.0, 19.0),
+        radius: 2.0,
+    },
+];
+
+const STEP_OUT: &[Shape] = &[
+    line((12.0, 2.5), (12.0, 13.0)),
+    line((6.5, 8.0), (12.0, 2.5)),
+    line((17.5, 8.0), (12.0, 2.5)),
+    Shape::Circle {
+        center: (12.0, 19.0),
+        radius: 2.0,
+    },
 ];

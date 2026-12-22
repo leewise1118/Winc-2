@@ -155,6 +155,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("terminal", TERMINAL),
     ("vim", VIM),
     ("git", GIT),
+    ("debug", &[string_field!("lldbDapPath", lldb_dap_path)]),
     ("ai", AI),
     ("agent", AGENT),
     ("network", NETWORK),
@@ -175,7 +176,7 @@ pub(super) const PROJECT_SECTIONS: &[(&str, &[Field])] = &[
 ];
 
 pub(super) fn user_only(key: &str) -> bool {
-    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands")
+    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands" | "debug")
 }
 
 /// 顶层的单值设置，写在各节之后。

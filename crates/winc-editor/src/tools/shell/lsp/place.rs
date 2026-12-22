@@ -42,6 +42,133 @@ impl LspPlace {
         }
     }
 
+    /// Only send a breakpoint to an adapter running on the same host.
+    #[must_use]
+    pub fn debug_native_path(&self, path: &Path) -> Option<String> {
+        match (self, Self::of(path)) {
+            (Self::Local, Self::Local) if !winc_backend::is_remote(path) => {
+                path.to_str().map(str::to_owned)
+            }
+            (Self::Wsl(root), Self::Wsl(file))
+                if root.distro.eq_ignore_ascii_case(&file.distro) =>
+            {
+                Some(file.path)
+            }
+            (Self::Remote(root), Self::Remote(file)) if root.target == file.target => {
+                if remote_env::on_windows(&root.target) {
+                    host_path::windows_text(&file.path)
+                } else {
+                    String::from_utf8(file.path).ok()
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Return a source on the adapter's host. Relative remote sources belong
+    /// to the workspace, never to the desktop process's working directory.
+    #[must_use]
+    pub fn debug_local_path(&self, source: &str) -> Option<PathBuf> {
+        if source.is_empty() || source.contains('\0') {
+            return None;
+        }
+        match self {
+            Self::Local => {
+                let path = Path::new(source);
+                self.debug_native_path(path)?;
+                Some(path.to_owned())
+            }
+            Self::Wsl(at) => {
+                if source.contains('\\') || winc_backend::names_host(source) {
+                    return None;
+                }
+                let base = if source.starts_with('/') {
+                    ""
+                } else {
+                    &at.path
+                };
+                let mut parts = Vec::new();
+                for part in base.split('/').chain(source.split('/')) {
+                    match part {
+                        "" | "." => {}
+                        ".." => {
+                            parts.pop();
+                        }
+                        _ => parts.push(part),
+                    }
+                }
+                Some(at.windows_path(&parts.join("/")))
+            }
+            Self::Remote(at) => {
+                let root = winc_backend::virtual_path(&at.target, &at.path);
+                if remote_env::on_windows(&at.target) {
+                    if let Some(wire) = host_path::from_windows_text(source) {
+                        return winc_backend::resolve(&root, std::str::from_utf8(&wire).ok()?);
+                    }
+                    return winc_backend::resolve(&root, &source.replace('\\', "/"));
+                }
+                winc_backend::resolve(&root, source)
+            }
+        }
+    }
+
+    /// Resolve the adapter on the target before recording approval. Only
+    /// absolute overrides or a single executable name are accepted.
+    ///
+    /// # Errors
+    /// Missing tools, invalid overrides or a disconnected host.
+    pub fn debug_adapter(&self, configured: Option<&str>) -> io::Result<PathBuf> {
+        if matches!(self, Self::Local) {
+            return winc_config::find_lldb_dap(configured).ok_or_else(|| self.missing("lldb-dap"));
+        }
+        let windows = matches!(self, Self::Remote(at) if remote_env::on_windows(&at.target));
+        let configured = configured.filter(|s| !s.trim().is_empty());
+        let names = match configured {
+            Some(name) if name.starts_with('/') && !name.starts_with("//") && !windows => {
+                return Ok(PathBuf::from(name));
+            }
+            Some(name) if windows && host_path::from_windows_text(name).is_some() => {
+                return Ok(PathBuf::from(name));
+            }
+            Some(name)
+                if !name.contains(['/', '\\', ':', '\0']) && !name.starts_with(['-', '.']) =>
+            {
+                vec![name.to_owned()]
+            }
+            // A user may have selected a local Windows binary in global settings.
+            Some(name) if !windows && host_path::from_windows_text(name).is_some() => {
+                if let Self::Wsl(at) = self
+                    && let Some(tool) = wsl::locate_here(Path::new(name))
+                    && at.distro.eq_ignore_ascii_case(&tool.distro)
+                {
+                    return Ok(PathBuf::from(tool.path));
+                }
+                vec!["lldb-dap".into(), "lldb-vscode".into()]
+            }
+            None => vec!["lldb-dap".into(), "lldb-vscode".into()],
+            Some(_) => {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "Expected an absolute adapter path or executable name on the debug host",
+                ));
+            }
+        };
+        let found = match self {
+            Self::Wsl(at) => {
+                let path = wsl::login_path(&at.distro);
+                wsl::find_programs(&at.distro, path.as_deref(), &names)
+            }
+            Self::Remote(at) => remote_env::find_programs(&at.target, &names),
+            Self::Local => unreachable!(),
+        }
+        .ok_or_else(|| Error::other(t!("lsp-host-unavailable")))?;
+        found
+            .into_iter()
+            .flatten()
+            .next()
+            .ok_or_else(|| self.missing(&names.join(", ")))
+    }
+
     /// 是否由客户端监视文件：只在本机。发行版和远端的文件经文件共享或连接访问，变化通知不一定
     /// 送达，由服务器在它所在的主机上自己监视。
     pub fn watches(&self) -> bool {
@@ -123,7 +250,7 @@ pub fn lsp_path(root: &Path, uri: &str) -> Option<PathBuf> {
         LspPlace::Local => winc_lsp::file_path(uri),
         LspPlace::Wsl(at) => {
             let path = String::from_utf8(winc_lsp::uri_path(uri)?).ok()?;
-            Some(wsl::from_distro(&at.distro, PathBuf::from(path)))
+            Some(at.windows_path(&path))
         }
         LspPlace::Remote(at) => {
             let path = winc_lsp::uri_path(uri)?;
@@ -137,7 +264,14 @@ pub fn lsp_path(root: &Path, uri: &str) -> Option<PathBuf> {
 pub fn lsp_local_path(root: &Path, native: &Path) -> PathBuf {
     match LspPlace::of(root) {
         LspPlace::Local => native.to_path_buf(),
-        LspPlace::Wsl(at) => wsl::from_distro(&at.distro, native.to_path_buf()),
+        LspPlace::Wsl(at) => {
+            let path = native.to_string_lossy();
+            if path.starts_with('/') {
+                at.windows_path(&path)
+            } else {
+                native.to_path_buf()
+            }
+        }
         LspPlace::Remote(at) => {
             let bytes = native.as_os_str().as_encoded_bytes();
             winc_backend::virtual_path(&at.target, bytes)
@@ -613,5 +747,77 @@ impl Control for RemoteControl {
     fn kill(&mut self) {
         self.stopper.stop();
         self.exited.set(None);
+    }
+}
+
+#[cfg(test)]
+mod debug_paths {
+    use super::*;
+
+    #[test]
+    fn debug_remote_sources_are_scoped_to_the_connection() {
+        let host = winc_backend::Target::new("sample").unwrap();
+        let root = winc_backend::virtual_path(&host, b"/home/one");
+        let place = LspPlace::of(&root);
+        let source = winc_backend::virtual_path(&host, b"/home/one/src/my file.cpp");
+        assert_eq!(
+            place.debug_native_path(&source).as_deref(),
+            Some("/home/one/src/my file.cpp")
+        );
+        assert_eq!(
+            place.debug_local_path("./obj/../src/my file.cpp"),
+            Some(source.clone())
+        );
+        assert_eq!(
+            place.debug_local_path("/home/one/src/my file.cpp"),
+            Some(source)
+        );
+        assert!(place.debug_native_path(Path::new("local.cpp")).is_none());
+        let other = winc_backend::Target::new("other").unwrap();
+        assert!(
+            place
+                .debug_native_path(&winc_backend::virtual_path(&other, b"/src"))
+                .is_none()
+        );
+        assert_eq!(
+            place
+                .debug_adapter(Some("/opt/llvm tools/lldb-dap"))
+                .unwrap(),
+            Path::new("/opt/llvm tools/lldb-dap")
+        );
+        assert!(place.debug_adapter(Some("./lldb-dap")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wsl_debug_roundtrip_preserves_the_original_unc_host() {
+        for prefix in [
+            r"\\wsl.localhost\Ubuntu",
+            r"\\WSL$\Ubuntu",
+            r"\\?\UNC\WSL$\Ubuntu",
+        ] {
+            let root = Path::new(prefix);
+            let source = root.join(r"home\dev\project\src\main.cpp");
+            let place = LspPlace::of(root);
+            assert_eq!(
+                place
+                    .debug_local_path("home/dev/project/src/main.cpp")
+                    .unwrap(),
+                source
+            );
+            assert!(
+                place
+                    .debug_native_path(Path::new(r"\\wsl$\Debian\main.cpp"))
+                    .is_none()
+            );
+            assert_eq!(
+                place.debug_adapter(Some("/usr/bin/lldb-dap")).unwrap(),
+                Path::new("/usr/bin/lldb-dap")
+            );
+            let raw = lsp_native_path(&source);
+            assert_eq!(raw, "/home/dev/project/src/main.cpp");
+            assert_eq!(lsp_local_path(root, Path::new(&raw)), source);
+            assert_eq!(lsp_path(root, &lsp_uri(&source).unwrap()).unwrap(), source);
+        }
     }
 }

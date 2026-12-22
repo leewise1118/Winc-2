@@ -260,6 +260,7 @@ impl App {
         let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
+            SidebarView::Debug => Focus::Editor,
             SidebarView::Agent => Focus::Agent,
             SidebarView::Commit => self.commit_view_focus(),
         };
@@ -366,6 +367,7 @@ impl App {
             session.as_ref().is_some_and(|s| s.outline_open),
             session.as_ref().map_or(0.0, |s| s.outline_height),
         );
+        self.restore_debug(session.as_ref());
         self.restore_aux_session(session.as_ref().and_then(|s| s.aux.as_ref()));
         let run = session
             .as_ref()
@@ -433,6 +435,7 @@ impl App {
     /// 包括输入框和浮层、全局搜索结果、`⌘P` 面板的文件表、文件树的滚动位置和动画、
     /// 已关闭标签的记录（`⇧⌘T`）以及后退前进历史。
     fn reset_folder_views(&mut self) {
+        self.reset_debug_session();
         // 等文件树读好后要做的事（选中某一行等）属于旧目录。
         self.panels.tree.scans.forget_follow_ups();
         // 输入框和浮层中保存的行号、路径属于旧目录，在新目录中无效。
@@ -673,6 +676,7 @@ impl App {
             .into_iter()
             .map(|(path, marks)| (path, marks.lines().to_vec()))
             .collect();
+        let (breakpoints, debug_layout) = self.debug_session();
         let outline = self.outline_session(&folder);
         let folds = self.editor.all_folds().into_iter().collect();
         let earlier = self.state.session_for(&folder).and_then(|s| s.window);
@@ -696,6 +700,8 @@ impl App {
                 tabs,
                 active,
                 bookmarks,
+                breakpoints,
+                debug_layout,
                 outline,
                 folds,
                 terminal,

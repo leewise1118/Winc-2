@@ -455,6 +455,8 @@ impl Context {
 /// 一条绑定的生效范围。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum When {
+    /// 调试会话内优先，命令不可用时继续匹配书签、全屏或停止运行配置等原绑定。
+    Debugging,
     /// 所有区域。终端中的应用快捷键还要经过 [`lookup_allowed`] 的判断。
     Global,
     /// 编辑区。
@@ -489,6 +491,9 @@ pub enum When {
 impl When {
     /// 覆盖的区域数：数值小的范围更窄，表中排在前面优先匹配。
     pub(super) fn breadth(self) -> u32 {
+        if self == When::Debugging {
+            return 0;
+        }
         self.mask().count_ones()
     }
 
@@ -506,7 +511,7 @@ impl When {
         const CHANGES: u16 = Context::Changes.bit();
         const OTHER: u16 = Context::Other.bit() | CHANGES;
         match self {
-            When::Global => EDITOR | FIND | REPLACE | PANEL | TREE | OTHER | TERMINAL,
+            When::Global | When::Debugging => EDITOR | FIND | REPLACE | PANEL | TREE | OTHER | TERMINAL,
             When::Editor => EDITOR,
             When::Markdown => MARKDOWN,
             When::EditorOrFind => EDITOR | FIND | REPLACE,
@@ -536,6 +541,7 @@ impl When {
     /// 在所有区域都生效的范围不标注，返回 `None`。
     pub fn note(self) -> Option<&'static str> {
         match self {
+            When::Debugging => Some(t!("cmd-when-debugging")),
             When::Global => None,
             When::Editor => Some(t!("cmd-when-editor")),
             When::Markdown => Some(t!("cmd-when-markdown")),
@@ -567,19 +573,22 @@ pub enum Group {
     Tree,
     /// 视图。
     View,
+    /// 调试。
+    Debug,
     /// 已启用插件提供的命令、片段和对话框，排在内置命令的各组之后。
     Plugins,
 }
 
 impl Group {
     /// 内置命令的全部分组，顺序与页面中从上到下一致。
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Group::General,
         Group::File,
         Group::Edit,
         Group::Find,
         Group::Tree,
         Group::View,
+        Group::Debug,
     ];
 
     /// 组名是否已说明生效区域（编辑、查找、文件树）。
@@ -597,6 +606,7 @@ impl Group {
             Group::Edit => t!("cmd-group-edit"),
             Group::Find => t!("cmd-group-find"),
             Group::Tree => t!("cmd-group-tree"),
+            Group::Debug => t!("cmd-group-debug"),
             Group::View => t!("cmd-group-view"),
             Group::Plugins => t!("cmd-group-plugins"),
         }

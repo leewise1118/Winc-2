@@ -73,6 +73,7 @@ impl App {
             plugin_secrets: Default::default(),
             theme_choice,
             state: State::default(),
+            debug: Default::default(),
             lsp: Default::default(),
             backup: backup::BackupState::default(),
             opened_terminal: None,

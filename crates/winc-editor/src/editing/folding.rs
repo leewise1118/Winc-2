@@ -732,6 +732,7 @@ pub(crate) struct Tracked<'a> {
     pub folds: &'a mut Folds,
     /// 需要随修改移动的书签。
     pub bookmarks: &'a mut Bookmarks,
+    pub breakpoints: &'a mut crate::Breakpoints,
     /// 需要随修改移动的显示整行的行。
     pub whole: &'a mut WholeLines,
     /// 需要随修改移动的模态编辑层的标记与修改列表。
@@ -794,7 +795,8 @@ impl EditBuffer for Tracked<'_> {
         }
         let before = self.text.line_count();
         // 书签和显示整行的行需要修改所在的行范围，该范围必须在修改之前计算。
-        let marked = !self.bookmarks.is_empty() || self.whole.tracks();
+        let marked =
+            !self.breakpoints.is_empty() || !self.bookmarks.is_empty() || self.whole.tracks();
         let (start_line, end_line, whole_lines) = if !marked {
             (0, 0, false)
         } else {
@@ -807,6 +809,10 @@ impl EditBuffer for Tracked<'_> {
                     && self.text.line_start(self.text.line_of(end)) == end,
             )
         };
+        // 在行首换行时，断点跟随原文。
+        let insert_before = !self.breakpoints.is_empty()
+            && removed == 0
+            && start == self.text.line_start(start_line);
         // 自动换行需要重新计算受影响的行。
         let wrap_lines = self.folds.wrap.is_some().then(|| {
             let end = (start + removed).min(self.text.end_pos());
@@ -835,6 +841,10 @@ impl EditBuffer for Tracked<'_> {
         let delta = after as isize - before as isize;
         self.bookmarks
             .edit(start_line, end_line, delta, whole_lines);
+        if !self.breakpoints.is_empty() {
+            self.breakpoints
+                .edit(start_line, end_line, delta, whole_lines || insert_before);
+        }
         if marked {
             (self.whole).edit(start_line, end_line, delta, whole_lines);
         }
@@ -856,7 +866,9 @@ impl EditBuffer for Tracked<'_> {
     /// 没有折叠、自动换行、行标记、其他窗格状态、语言服务器、内联提示、色块或诊断时，整批修改交给
     /// 文本处理（大文件的片段表可一次完成）。其余情况逐处计算范围再修改。
     fn replace_each(&mut self, changes: &[(usize, usize, &str)]) {
-        let marked = !self.bookmarks.is_empty() || !self.whole.lines.is_empty();
+        let marked = !self.breakpoints.is_empty()
+            || !self.bookmarks.is_empty()
+            || !self.whole.lines.is_empty();
         let parked = !self.parked.is_empty();
         if self.lsp.is_none()
             && self.inlays.is_empty()

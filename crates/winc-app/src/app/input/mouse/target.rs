@@ -369,7 +369,9 @@ impl App {
                 Hover::LspDiagnostic(index)
             }
             Target::CombinedBody => Hover::None,
-            Target::Gutter => Hover::Gutter,
+            Target::Gutter => self
+                .breakpoint_at(x, y)
+                .map_or(Hover::Gutter, Hover::Breakpoint),
             Target::TerminalDivider(dock) => Hover::TerminalDivider(dock),
             Target::GitPanel(hit) => Hover::GitPanel(hit),
             Target::OutlineDivider => Hover::OutlineDivider,
@@ -603,7 +605,12 @@ impl App {
         if let Some(tool) = hit(&self.hits.tree_tools, x, y) {
             return Target::TreeTool(tool);
         }
-        if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
+        if self
+            .hits
+            .sidebar_projects
+            .iter()
+            .any(|rect| rect.contains(x, y))
+        {
             return Target::ProjectName;
         }
         if l.sidebar_button.contains(x, y) {

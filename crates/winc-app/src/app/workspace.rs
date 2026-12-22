@@ -56,6 +56,8 @@ pub struct Sidebar {
     pub(in crate::app) right_motion: Option<SidebarMotion>,
     /// 侧栏当前显示文件树还是全局搜索。
     pub(crate) view: SidebarView,
+    /// 调试能同时放在两侧，此项只标识最后选中调试标签的一侧。
+    pub(in crate::app) debug_right: bool,
     pub(crate) side_views: [Option<SidebarView>; 2],
     /// 切换侧栏视图时，视图切换器中选中的一段从上一个视图滑入：记录上一个视图和动画时钟。
     pub(crate) view_slide: Option<(SidebarView, crate::app::animation::Clock)>,
@@ -72,6 +74,7 @@ impl Default for Sidebar {
             motion: None,
             right_motion: None,
             view: SidebarView::Files,
+            debug_right: false,
             side_views: [None, None],
             view_slide: None,
         }
