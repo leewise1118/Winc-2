@@ -359,7 +359,8 @@ impl App {
                     .scopes
                     .iter()
                     .find(|s| {
-                        string(s, "presentationHint") == "locals" || string(s, "name") == "Locals"
+                        string(s, "presentationHint") == "locals"
+                            || matches!(string(s, "name"), "Locals" | "Local")
                     })
                     .or_else(|| d.scopes.iter().find(|s| !yes(s, "expensive")))
                     && let Some(r) = id(scope, "variablesReference")

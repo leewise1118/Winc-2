@@ -63,12 +63,17 @@ impl Client {
 
     /// 发送初始化请求。源码行列号以 1 开始，路径为适配器所在系统的本地路径。
     pub fn initialize(&self, run_in_terminal: bool) -> u32 {
+        self.initialize_for("lldb-dap", run_in_terminal)
+    }
+
+    /// 按指定的 `adapter_id` 发送初始化请求（例如 `lldb-dap` 或 CodeLLDB 的 `lldb`）。
+    pub fn initialize_for(&self, adapter_id: &str, run_in_terminal: bool) -> u32 {
         self.request(
             "initialize",
             Json::object([
                 ("clientID", Json::String("winc".into())),
                 ("clientName", Json::String("Winc".into())),
-                ("adapterID", Json::String("lldb-dap".into())),
+                ("adapterID", Json::String(adapter_id.into())),
                 ("pathFormat", Json::String("path".into())),
                 ("linesStartAt1", Json::Bool(true)),
                 ("columnsStartAt1", Json::Bool(true)),

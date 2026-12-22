@@ -55,6 +55,45 @@ pub fn find_lldb_dap(configured: Option<&str>) -> Option<PathBuf> {
     None
 }
 
+/// Look up a local CodeLLDB adapter (`codelldb` / `codelldb.exe`) on a worker thread.
+/// An explicit user override never silently falls back to an unrelated installation.
+pub fn find_codelldb(configured: Option<&str>) -> Option<PathBuf> {
+    let probe = |p: PathBuf| {
+        fs::metadata(&p)
+            .is_ok_and(|m| m.is_executable())
+            .then(|| canonicalize(&p).unwrap_or(p))
+    };
+    let lookup = |name: &str| {
+        let mut path = PathBuf::from(name);
+        if cfg!(windows) && path.extension().is_none() {
+            path.set_extension("exe");
+        }
+        if path.is_absolute() {
+            return probe(path);
+        }
+        if path.components().count() != 1 {
+            return None;
+        }
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .filter(|p| p.is_absolute())
+            .find_map(|p| probe(p.join(&path)))
+    };
+    if let Some(name) = configured.filter(|s| !s.trim().is_empty()) {
+        return lookup(name);
+    }
+    if let Some(path) = lookup("codelldb") {
+        return Some(path);
+    }
+    #[cfg(windows)]
+    if let Some(pde) = std::env::var_os("PDE_ROOT") {
+        let candidate = PathBuf::from(pde).join("Apps/CodeLLDB/runtime/windows-x64/adapter/codelldb.exe");
+        if let Some(path) = probe(candidate) {
+            return Some(path);
+        }
+    }
+    None
+}
+
 fn native(path: &Path) -> Result<String, String> {
     if let Some(remote) = locate(path) {
         if remote::host(&remote.target).is_some_and(remote::Host::is_windows) {

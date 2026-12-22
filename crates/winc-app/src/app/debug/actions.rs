@@ -146,7 +146,11 @@ impl App {
                 d.field.remember();
                 d.field.set_text("");
                 if d.client.is_some() {
-                    let expr = if d.expression_mode {
+                    let is_codelldb = d
+                        .config
+                        .as_ref()
+                        .is_some_and(|c| c.adapter_type == "codelldb");
+                    let expr = if d.expression_mode || is_codelldb {
                         value.clone()
                     } else {
                         repl_expression(&value)

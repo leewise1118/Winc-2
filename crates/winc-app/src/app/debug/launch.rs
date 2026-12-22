@@ -35,6 +35,49 @@ impl DebugState {
         }) && matches!(LspPlace::of(&self.root), LspPlace::Local)
     }
 }
+fn launch_codelldb(program: &Path, root: &Path) -> Result<winc_dap::Launch, String> {
+    use std::net::TcpListener;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(program);
+    cmd.args(["--connect", &port.to_string()]).current_dir(root);
+    let mut spawned = winc_lsp::wire::spawn(&mut cmd).map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if let Ok(Some(exit)) = spawned.control.try_wait() {
+                    return Err(format!("CodeLLDB exited before connecting: {}", exit.text));
+                }
+                if Instant::now() >= deadline {
+                    spawned.control.kill();
+                    let _ = spawned.control.wait();
+                    return Err("Timed out waiting for CodeLLDB to connect".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => {
+                spawned.control.kill();
+                let _ = spawned.control.wait();
+                return Err(e.to_string());
+            }
+        }
+    };
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    let writer = stream.try_clone().map_err(|e| e.to_string())?;
+    Ok(winc_dap::Launch::Spawned(winc_dap::Spawned {
+        stdin: Box::new(writer),
+        stdout: Box::new(stream),
+        stderr: spawned.stderr,
+        control: spawned.control,
+    }))
+}
+
 impl App {
     pub(crate) fn debug_terminal_result(&self, seq: u32, result: Result<Json, String>) {
         if let Some(c) = &self.debug.client {
@@ -132,6 +175,7 @@ impl App {
         let file = self.editor.active().and_then(|doc| doc.path.clone());
         let selected = self.debug.selected;
         let adapter = self.config.lldb_dap_path.clone();
+        let codelldb = self.config.codelldb_path.clone();
         if !edit && !list {
             self.debug.phase = Phase::Launching;
         }
@@ -164,9 +208,17 @@ impl App {
             {
                 return Err(winc_i18n::t!("debug-remote-console").into());
             }
-            let program = place
-                .debug_adapter(adapter.as_deref())
-                .map_err(|e| e.to_string())?;
+            let program = if cfg.adapter_type == "codelldb" {
+                if !matches!(place, LspPlace::Local) {
+                    return Err("CodeLLDB currently supports local workspaces only".into());
+                }
+                winc_config::find_codelldb(codelldb.as_deref())
+                    .ok_or_else(|| "CodeLLDB adapter not found (set debug.codelldbPath)".to_owned())?
+            } else {
+                place
+                    .debug_adapter(adapter.as_deref())
+                    .map_err(|e| e.to_string())?
+            };
             Ok(Ready::Configs(
                 configs,
                 index,
@@ -210,8 +262,18 @@ impl App {
                 self.debug.session_id += 1;
                 self.debug.capabilities = None;
                 self.debug.inspect = Default::default();
+                let adapter_id = if self
+                    .debug
+                    .config
+                    .as_ref()
+                    .is_some_and(|c| c.adapter_type == "codelldb")
+                {
+                    "lldb"
+                } else {
+                    "lldb-dap"
+                };
                 self.debug.pending.insert(
-                    client.initialize(cfg!(unix) && self.debug.allows_terminal()),
+                    client.initialize_for(adapter_id, cfg!(unix) && self.debug.allows_terminal()),
                     Query::Init,
                 );
                 self.debug.client = Some(client);
@@ -328,15 +390,20 @@ impl App {
         if a.config.request != DebugRequest::Attach {
             self.update_state(move |s| s.approve_command_only(&key, &fingerprint));
         }
+        let is_codelldb = a.config.adapter_type == "codelldb";
         self.debug.adapter = a.program.clone();
         self.debug.select_watches(&a.config.name);
         self.debug.config = Some(a.config);
         let shell = self.format.formatter.shell().clone();
         let wake = self.link.proxy.clone();
         self.debug_worker(move || {
-            let launch = shell
-                .lsp_launch(&a.root, &a.program, &[], &[])
-                .map_err(|e| e.to_string())?;
+            let launch = if is_codelldb {
+                launch_codelldb(&a.program, &a.root)?
+            } else {
+                shell
+                    .lsp_launch(&a.root, &a.program, &[], &[])
+                    .map_err(|e| e.to_string())?
+            };
             let client = Client::start(launch, move || {
                 if let Some(p) = &wake {
                     let _ = p.send_event(UserEvent::Dap);

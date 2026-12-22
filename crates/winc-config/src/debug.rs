@@ -14,7 +14,7 @@ use crate::{
 mod expand;
 #[cfg(test)]
 mod tests;
-pub use expand::find_lldb_dap;
+pub use expand::{find_codelldb, find_lldb_dap};
 
 /// How the adapter should acquire its target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +69,8 @@ pub struct DebugConfig {
     pub init_commands: Vec<String>,
     /// Commands run before launch or attach.
     pub pre_run_commands: Vec<String>,
+    /// Optional source languages for adapters such as CodeLLDB (e.g. `["rust"]`).
+    pub source_languages: Vec<String>,
     /// Existing process. If both target fields are absent, prompt for a PID.
     pub pid: Option<u32>,
 }
@@ -119,16 +121,36 @@ impl DebugConfig {
                 Json::Array(values.iter().cloned().map(Json::String).collect()),
             );
         }
+        if !self.source_languages.is_empty() {
+            args.insert(
+                "sourceLanguages",
+                Json::Array(
+                    self.source_languages
+                        .iter()
+                        .cloned()
+                        .map(Json::String)
+                        .collect(),
+                ),
+            );
+        }
         args.insert(
             "env",
-            // Older LLDB adapters silently ignore object-form environment
-            // overrides, including when constructing runInTerminal requests.
-            Json::Array(
-                self.env
-                    .iter()
-                    .map(|(k, v)| Json::String(format!("{k}={v}")))
-                    .collect(),
-            ),
+            if self.adapter_type == "codelldb" {
+                Json::object(
+                    self.env
+                        .iter()
+                        .map(|(k, v)| (k.as_str(), Json::String(v.clone()))),
+                )
+            } else {
+                // Older LLDB adapters silently ignore object-form environment
+                // overrides, including when constructing runInTerminal requests.
+                Json::Array(
+                    self.env
+                        .iter()
+                        .map(|(k, v)| Json::String(format!("{k}={v}")))
+                        .collect(),
+                )
+            },
         );
         args.insert("stopOnEntry", Json::Bool(self.stop_on_entry));
         if let Some(pid) = self.pid {
@@ -259,6 +281,7 @@ const FIELDS: &[&str] = &[
     "env",
     "initCommands",
     "preRunCommands",
+    "sourceLanguages",
     "pid",
     "stopOnEntry",
     "console",
@@ -293,7 +316,7 @@ fn parse_entry(item: &Json, p: &mut Problems) -> Option<DebugConfig> {
         valid = false;
     }
     let name = run::required(item, "name", p)?;
-    let adapter_type = choice(item, "type", &["lldb-dap"], p)?;
+    let adapter_type = choice(item, "type", &["lldb-dap", "codelldb"], p)?;
     let request = match choice(item, "request", &["launch", "attach"], p)?.as_str() {
         "launch" => DebugRequest::Launch,
         _ => DebugRequest::Attach,
@@ -354,6 +377,7 @@ fn parse_entry(item: &Json, p: &mut Problems) -> Option<DebugConfig> {
     let args = run::string_list(item, "args", p)?;
     let init_commands = run::string_list(item, "initCommands", p)?;
     let pre_run_commands = run::string_list(item, "preRunCommands", p)?;
+    let source_languages = run::string_list(item, "sourceLanguages", p)?;
     let env = run::environment(item, p)?;
     valid.then_some(DebugConfig {
         name,
@@ -367,6 +391,7 @@ fn parse_entry(item: &Json, p: &mut Problems) -> Option<DebugConfig> {
         console,
         init_commands,
         pre_run_commands,
+        source_languages,
         pid,
     })
 }

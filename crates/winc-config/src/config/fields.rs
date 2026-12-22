@@ -159,6 +159,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
         "debug",
         &[
             string_field!("lldbDapPath", lldb_dap_path),
+            string_field!("codelldbPath", codelldb_path),
             bool_field!("mcpEnabled", debug_mcp_enabled),
             Field {
                 key: "mcpPort",
