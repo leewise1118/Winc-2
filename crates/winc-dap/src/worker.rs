@@ -90,16 +90,19 @@ fn pipes(
 struct Pending(HashMap<u32, (String, Instant)>);
 
 impl Pending {
-    fn receive(&mut self, message: Message) -> Option<Message> {
+    fn receive(&mut self, mut message: Message) -> Option<Message> {
         if let Message::Response {
             request_seq,
             command,
             ..
-        } = &message
+        } = &mut message
         {
             // A timed out response must not update a newer stop's state.
             let (expected, _) = self.0.get(request_seq)?;
-            if expected != command {
+            if command.is_empty() {
+                // CodeLLDB leaves `command` empty on some error responses.
+                *command = expected.clone();
+            } else if expected != command {
                 return Some(Message::Stderr(format!(
                     "Unexpected DAP response: {command}, expected {expected}"
                 )));
@@ -247,6 +250,20 @@ mod tests {
                 })
                 .is_some()
         );
+        // CodeLLDB omits `command` on some error responses; match by request_seq.
+        pending.0.insert(3, ("evaluate".into(), now + GRACE));
+        assert!(matches!(
+            pending.receive(Message::Response {
+                request_seq: 3,
+                command: String::new(),
+                result: Err("eval failed".into()),
+            }),
+            Some(Message::Response {
+                request_seq: 3,
+                command,
+                result: Err(_),
+            }) if command == "evaluate"
+        ));
     }
 
     #[test]
