@@ -798,6 +798,7 @@ pub fn editor_menu(
         menu.push(Item(PastePlain, editable));
     }
     menu.push(Item(CopyReference, true));
+    menu.push(Item(AttachAgentContext, true));
     menu
 }
 

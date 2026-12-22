@@ -30,7 +30,10 @@ pub(super) fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
     let (row, dock, split) = app.agent_header(editor);
     header(app, frame, row, dock, split, editor);
     let now = std::time::Instant::now();
-    let pulse = app.conversation.show_pulse() && app.animations_on();
+    let background_pulse = app.session_panel(editor).is_some()
+        && !app.agent_sidebar.archived
+        && app.agent_sessions.iter().any(|c| c.show_pulse());
+    let pulse = (app.conversation.show_pulse() || background_pulse) && app.animations_on();
     // Only a painted panel schedules another tick. Do not force full-rate redraws.
     app.conversation.transcript.pulse_due =
         pulse.then(|| now + std::time::Duration::from_millis(100));
@@ -144,6 +147,25 @@ fn header(app: &App, frame: &mut Frame<'_>, row: Rect, dock: Rect, split: Rect, 
         p.text_muted,
         sessions,
     );
+    let bg_badge = if app
+        .agent_sessions
+        .iter()
+        .any(|c| c.waiting_permission())
+    {
+        Some(p.warning)
+    } else if app.agent_sessions.iter().any(|c| c.show_pulse()) {
+        Some(p.accent)
+    } else {
+        None
+    };
+    if let Some(color) = bg_badge {
+        frame.rect_clipped(
+            Rect::new(sessions.right() - 8., sessions.y + 4., 6., 6.),
+            3.,
+            color,
+            sessions,
+        );
+    }
     draw_button(frame, p, git, row, git.contains(mouse.0, mouse.1), false);
     icons::compare(frame, center(git), p.text_muted, git);
     for r in [dock, split] {
@@ -229,8 +251,8 @@ fn composer(
     let controls = &c.controls;
     let mut widths = [0_f32; 3];
     for (i, w) in widths.iter_mut().enumerate() {
-        if let Some(setting) = controls.primary(i) {
-            *w = frame.measure(Font::ui(app.fonts.ui), setting.label())
+        if let Some(label) = controls.primary_label(i) {
+            *w = frame.measure(Font::ui(app.fonts.ui), label)
                 + 36.
                 + if i == 0 { 0. } else { 16. };
         }
@@ -250,7 +272,7 @@ fn composer(
     let mut x = input.x;
     let mut selectors = [None; 3];
     for (i, width) in widths.into_iter().enumerate() {
-        let Some(setting) = controls.primary(i) else {
+        let Some(label) = controls.primary_label(i) else {
             continue;
         };
         let r = Rect::new(x, input.y + input.h + 3., width, 26.);
@@ -268,7 +290,7 @@ fn composer(
             app,
             frame,
             value,
-            setting.label(),
+            label,
             !enabled,
             enabled && r.contains(mouse.0, mouse.1),
             r,
@@ -451,15 +473,20 @@ fn sessions(app: &App, frame: &mut Frame<'_>, side: Rect) {
         let selected = !archived && slot == 0;
         let hot = list.contains(x, y) && row.contains(x, y);
         draw_button(frame, p, row.inset(0., 1.), list, hot, selected);
-        if !archived
-            && app
-                .live_session(slot)
-                .is_some_and(|c| c.waiting_permission())
-        {
+        let live = (!archived).then(|| app.live_session(slot)).flatten();
+        let waiting = live.is_some_and(|c| c.waiting_permission());
+        let running = live.is_some_and(|c| c.show_pulse());
+        if let Some(color) = if waiting {
+            Some(p.warning)
+        } else if running {
+            Some(p.accent)
+        } else {
+            None
+        } {
             frame.rect_clipped(
                 Rect::new(row.x + 1., row.y + 8., 4., 22.),
                 2.,
-                p.warning,
+                color,
                 list,
             );
         }
@@ -470,7 +497,8 @@ fn sessions(app: &App, frame: &mut Frame<'_>, side: Rect) {
         } else {
             name
         };
-        let name = ellipsize(frame, name, app.fonts.ui, (row.w - 18.).max(0.));
+        let right_pad = if running { 30. } else { 18. };
+        let name = ellipsize(frame, name, app.fonts.ui, (row.w - right_pad).max(0.));
         let clip = row.intersect(list);
         ui_text(
             frame,
@@ -490,6 +518,18 @@ fn sessions(app: &App, frame: &mut Frame<'_>, side: Rect) {
             p.text_muted,
             clip,
         );
+        if running {
+            let seconds = live
+                .and_then(|c| c.turn_clock)
+                .map_or(0., |at| at.elapsed().as_secs_f32());
+            icons::agent_pulse(
+                frame,
+                (row.right() - 13., center(row).1),
+                if app.animations_on() { seconds } else { 0. },
+                p.accent,
+                clip,
+            );
+        }
     }
     let max = app.session_scroll_max(side);
     if max > 0. {

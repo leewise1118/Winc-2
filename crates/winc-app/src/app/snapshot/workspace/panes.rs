@@ -818,7 +818,7 @@ fn agent_selectors_use_workspace_menus() {
         if slot == 2 {
             app.conversation.controls.metadata(r#"{"configOptions":[{"id":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]}"#);
             app.poll_agent();
-            assert_eq!(menu_commands(&app).len(), 1);
+            assert_eq!(menu_commands(&app).len(), 2);
         }
         app.dismiss_popup();
     }

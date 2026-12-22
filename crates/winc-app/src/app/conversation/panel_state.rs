@@ -45,6 +45,7 @@ impl App {
             return;
         }
         c.archive();
+        c.controls.persist_prefs();
         let state = self.agent_panel_state();
         if let Err(e) = winc_config::files::write_private(&path, state.compact()) {
             eprintln!("Winc Agent panel: {e}");

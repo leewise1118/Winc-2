@@ -956,6 +956,7 @@ impl App {
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),
             MenuCommand::CopyReference => self.copy_reference(false),
+            MenuCommand::AttachAgentContext => self.attach_agent_context(),
             _ => {}
         }
     }

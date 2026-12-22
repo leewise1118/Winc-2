@@ -24,6 +24,41 @@ pub(crate) struct Permission {
     diff: Tool,
     tool_id: Option<String>,
     pub(crate) choices: Vec<(String, String)>,
+    allow_index: Option<usize>,
+}
+
+fn auto_approve_option(options: &[(String, String, Option<String>)]) -> Option<usize> {
+    options
+        .iter()
+        .position(|(_, _, kind)| kind.as_deref() == Some("allow_always"))
+        .or_else(|| {
+            options
+                .iter()
+                .position(|(_, _, kind)| kind.as_deref() == Some("allow_once"))
+        })
+        .or_else(|| {
+            options.iter().position(|(_, _, kind)| {
+                kind.as_deref()
+                    .is_some_and(|k| k.to_ascii_lowercase().starts_with("allow"))
+            })
+        })
+        .or_else(|| {
+            options.iter().position(|(name, _, _)| {
+                let lower = name.to_ascii_lowercase();
+                let positive = lower.contains("allow")
+                    || lower.contains("approve")
+                    || lower.contains("accept")
+                    || lower.contains("yes")
+                    || name.contains("允许")
+                    || name.contains("批准");
+                let negative = lower.contains("reject")
+                    || lower.contains("deny")
+                    || lower.contains("cancel")
+                    || name.contains("拒绝")
+                    || name.contains("取消");
+                positive && !negative
+            })
+        })
 }
 use activity::Tool;
 #[derive(Default)]
@@ -196,6 +231,16 @@ impl Conversation {
             self.choose(&id, usize::MAX)
         }
     }
+    pub(super) fn approve_pending(&mut self) {
+        let ready: Vec<_> = self
+            .pending
+            .iter()
+            .filter_map(|(id, p)| p.allow_index.map(|i| (id.clone(), i)))
+            .collect();
+        for (id, index) in ready {
+            self.choose(&id, index);
+        }
+    }
     pub(in crate::app) fn stop(&mut self) {
         self.cancel_permissions();
         if self.busy
@@ -258,7 +303,7 @@ impl Conversation {
                 if self.pending.contains_key(&id) {
                     return;
                 }
-                let choices: Vec<_> = params
+                let raw_choices: Vec<_> = params
                     .get("options")
                     .and_then(Json::as_array)
                     .unwrap_or_default()
@@ -267,8 +312,14 @@ impl Conversation {
                         Some((
                             o.get("name")?.as_str()?.to_owned(),
                             o.get("optionId")?.compact(),
+                            o.get("kind").and_then(Json::as_str).map(str::to_owned),
                         ))
                     })
+                    .collect();
+                let allow_index = auto_approve_option(&raw_choices);
+                let choices: Vec<_> = raw_choices
+                    .into_iter()
+                    .map(|(name, option_id, _)| (name, option_id))
                     .collect();
                 let title = params
                     .get("toolCall")
@@ -317,6 +368,7 @@ impl Conversation {
                     Permission {
                         row,
                         choices,
+                        allow_index,
                         command,
                         directory,
                         diff,
@@ -325,6 +377,10 @@ impl Conversation {
                 );
                 if cancel {
                     self.choose(&id, usize::MAX)
+                } else if self.controls.full_access
+                    && let Some(index) = allow_index
+                {
+                    self.choose(&id, index)
                 }
             }
             Some("session/update") => {
@@ -380,6 +436,27 @@ impl Conversation {
             }
         }
     }
+    fn apply_next_restore(&mut self) {
+        if self.controls.pending.is_some() || self.controls.readonly {
+            return;
+        }
+        let (Some(client), Some(sid)) = (&self.client, &self.session) else {
+            self.controls.restore.clear();
+            return;
+        };
+        while let Some((key, value)) = self.controls.next_restore() {
+            let result = match &key {
+                config::Key::Config(name) => client.set_config_option(sid, name, &value),
+                config::Key::Model | config::Key::Mode => {
+                    client.set_option(sid, key == config::Key::Model, &value)
+                }
+            };
+            if let Ok(id) = result {
+                self.controls.pending = Some((id, key, value));
+                return;
+            }
+        }
+    }
     fn receive(&mut self, event: Event) {
         if matches!(event, Event::Error { .. } | Event::Disconnected { .. })
             && let Some((_, id)) = self.steering.take()
@@ -400,12 +477,24 @@ impl Conversation {
                 if self.controls.pending.as_ref().is_some_and(|p| p.0 == id)
                     && let Some((_, key, value)) = self.controls.pending.take()
                 {
+                    let restoring = !self.controls.restore.is_empty();
                     match result {
                         Ok(data) => {
                             self.controls.confirm(key, value, &data);
-                            self.status = winc_i18n::t!("workspace-agent-updated").into();
+                            if restoring {
+                                self.apply_next_restore();
+                            } else {
+                                self.controls.persist_prefs();
+                                self.status = winc_i18n::t!("workspace-agent-updated").into();
+                            }
                         }
-                        Err(error) => self.status = error,
+                        Err(error) => {
+                            if restoring {
+                                self.apply_next_restore();
+                            } else {
+                                self.status = error;
+                            }
+                        }
                     }
                 }
             }
@@ -425,6 +514,12 @@ impl Conversation {
                 .into();
                 self.session = Some(session_id);
                 self.failed = false;
+                if let Some(profile) = self.controls.profile.clone()
+                    && let Some(prefs) = config::load_prefs(&profile)
+                {
+                    self.controls.queue_saved_prefs(&prefs);
+                    self.apply_next_restore();
+                }
             }
             Event::TextDelta { session_id, text }
                 if self.busy && self.session.as_ref() == Some(&session_id) =>
@@ -486,18 +581,23 @@ pub(crate) struct Chip {
     png: Option<std::sync::Arc<[u8]>>,
     pub(crate) path: std::path::PathBuf,
     range: Option<std::ops::Range<usize>>,
+    lines: Option<(usize, usize)>,
+    snippet: Option<String>,
 }
 impl Chip {
     pub(crate) fn label(&self) -> String {
-        format!(
-            "{}{} ×",
-            self.path.file_name().unwrap_or_default().to_string_lossy(),
-            if self.range.is_some() {
-                " (selection)"
-            } else {
-                ""
-            }
-        )
+        let name = self
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| self.path.to_string_lossy());
+        match self.lines {
+            Some((start, end)) if start == end => format!("{name}:{start} ×"),
+            Some((start, end)) => format!("{name}:{start}-{end} ×"),
+            None if self.range.is_some() => format!("{name} (selection) ×"),
+            None => format!("{name} ×"),
+        }
     }
 }
 impl App {
@@ -533,12 +633,39 @@ impl App {
         let Some(doc) = self.editor.active() else {
             return;
         };
-        let Some(path) = doc.path.clone() else { return };
         let range = doc.selection.from()..doc.selection.to();
+        let selected = !range.is_empty();
+        let lines = doc.text().rope().and_then(|rope| {
+            selected
+                .then(|| {
+                    (range.end <= rope.len_chars()).then(|| {
+                        (
+                            rope.char_to_line(range.start) + 1,
+                            rope.char_to_line(range.end - 1) + 1,
+                        )
+                    })
+                })
+                .flatten()
+        });
+        let (path, range, snippet) = if let Some(path) = doc.path.clone() {
+            (path, selected.then_some(range), None)
+        } else {
+            let Some(rope) = doc.text().rope() else {
+                return;
+            };
+            let body = if selected && range.end <= rope.len_chars() {
+                rope.slice(range).to_string()
+            } else {
+                rope.to_string()
+            };
+            (std::path::PathBuf::from(doc.name().as_ref()), None, Some(body))
+        };
         self.conversation.chips.push(Chip {
             png: None,
             path,
-            range: (!range.is_empty()).then_some(range),
+            range,
+            lines,
+            snippet,
         });
         if !self.focus_agent_context_tab() {
             self.show_agent()
@@ -568,6 +695,13 @@ impl App {
             }
             if chip.path.is_dir() {
                 blocks.push(format!("Folder: {}", chip.path.display()));
+                continue;
+            }
+            if let Some(body) = &chip.snippet {
+                let (start, end) = chip
+                    .lines
+                    .unwrap_or_else(|| (1, body.lines().count().max(1)));
+                blocks.push(format!("{}:{start}-{end}\n{body}", chip.path.display()));
                 continue;
             }
             let text = self.agent_text(&chip.path)?;

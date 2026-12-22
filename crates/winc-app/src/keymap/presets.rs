@@ -161,7 +161,12 @@ use When::*;
 /// 不少键盘布局用 `AltGr` 加数字输入 `~`、`^` 等字符。
 pub(super) const COMMON: &[PresetRow] = &[
     row(ToggleAgent, Everywhere, &["alt+cmd+a"], &["ctrl+alt+a"]),
-    row(AttachAgentContext, Editor, &["alt+cmd+i"], &["ctrl+alt+i"]),
+    row(
+        AttachAgentContext,
+        Editor,
+        &["ctrl+shift+j", "alt+cmd+i"],
+        &["ctrl+shift+j", "ctrl+alt+i"],
+    ),
     row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["shift+alt+1"]),
     row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
     row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),
@@ -406,7 +411,7 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["shift+alt+down"],
     ),
     row(CopyLinesDown, Editor, &["cmd+d"], &["ctrl+d"]),
-    row(JoinLines, Editor, &["ctrl+shift+j"], &["ctrl+shift+j"]),
+    row(JoinLines, Editor, &["alt+cmd+j"], &["ctrl+alt+j"]),
     row(ExpandSelection, Editor, &["alt+up"], &["ctrl+w"]),
     row(ShrinkSelection, Editor, &["alt+down"], &["ctrl+shift+w"]),
     row(AddNextOccurrence, Editor, &["ctrl+g"], &["alt+j"]),

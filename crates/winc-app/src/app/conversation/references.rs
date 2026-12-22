@@ -70,6 +70,8 @@ impl App {
         self.conversation.chips.push(Chip {
             path: path.to_owned(),
             range: None,
+            lines: None,
+            snippet: None,
             png: None,
         });
         self.request_redraw();
@@ -107,6 +109,8 @@ impl App {
         chips.push(Chip {
             path: format!("clipboard-{index}.png").into(),
             range: None,
+            lines: None,
+            snippet: None,
             png: Some(png.into()),
         });
         true
@@ -140,6 +144,11 @@ impl App {
                         png: None,
                         path: path.clone(),
                         range: Some(start..end),
+                        lines: Some((
+                            rope.char_to_line(start) + 1,
+                            rope.char_to_line(end - 1) + 1,
+                        )),
+                        snippet: None,
                     }),
                 ));
                 if self.conversation.controls.menu.len() >= 80 {

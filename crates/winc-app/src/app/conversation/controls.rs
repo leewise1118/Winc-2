@@ -8,6 +8,7 @@ pub(crate) enum Choice {
     Profile(String),
     Options(Key),
     Setting(Key, String),
+    FullAccess,
     Command(String),
     File(PathBuf),
     Reference(String),
@@ -61,6 +62,8 @@ pub(crate) struct Controls {
     pub(crate) settings: Vec<Setting>,
     pub(super) legacy: Vec<Setting>,
     pub(crate) pending: Option<(u64, Key, String)>,
+    pub(super) restore: std::collections::VecDeque<(usize, String)>,
+    pub(crate) full_access: bool,
     pub(crate) follow: bool,
     pub(crate) plan: Vec<String>,
     pub(crate) plan_open: bool,
@@ -368,11 +371,41 @@ impl App {
                     c.session = None;
                     c.resume = None;
                     c.controls.profile = Some(name);
+                    c.controls.full_access = false;
                     self.restart_agent(true);
                 }
             }
             Choice::Options(key) => c.controls.open_options(&key),
+            Choice::FullAccess => {
+                c.controls.restore.clear();
+                c.controls.full_access = true;
+                c.controls.persist_prefs();
+                if let (Some(client), Some(sid), None) =
+                    (&c.client, &c.session, &c.controls.pending)
+                    && let Some(setting) = c.controls.primary(2)
+                    && let Some(mode_id) = setting.non_plan_mode()
+                {
+                    let key = setting.key.clone();
+                    let result = match &key {
+                        Key::Config(name) => client.set_config_option(sid, name, &mode_id),
+                        Key::Model | Key::Mode => client.set_option(sid, key == Key::Model, &mode_id),
+                    };
+                    match result {
+                        Ok(n) => {
+                            c.controls.pending = Some((n, key, mode_id));
+                            c.status = winc_i18n::t!("workspace-agent-updating").into()
+                        }
+                        Err(e) => c.status = e.to_string(),
+                    }
+                }
+                c.approve_pending();
+            }
             Choice::Setting(key, id) => {
+                c.controls.restore.clear();
+                if c.controls.primary(2).is_some_and(|s| s.key == key) {
+                    c.controls.full_access = false;
+                    c.controls.persist_prefs();
+                }
                 if let (Some(client), Some(sid), None) =
                     (&c.client, &c.session, &c.controls.pending)
                     && c.controls.settings.iter().any(|s| {
@@ -421,6 +454,8 @@ impl App {
                 c.chips.push(Chip {
                     path,
                     range: None,
+                    lines: None,
+                    snippet: None,
                     png: None,
                 });
                 c.remove_mention();

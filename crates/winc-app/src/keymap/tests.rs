@@ -237,5 +237,14 @@ fn agent_panel_shortcut_is_unambiguous_across_presets() {
                 assert_eq!(lookup(&table, stroke, None, context), Lookup::Run(vec![Action::ToggleAgent]));
             }
         }
+        for os in [Os::Mac, Os::Windows, Os::Linux] {
+            let table = Custom::default().apply(preset, os);
+            let (stroke, _) = parse_spec("ctrl+shift+j").unwrap();
+            assert_eq!(
+                lookup(&table, stroke, None, Context::Editor),
+                Lookup::Run(vec![Action::AttachAgentContext]),
+                "preset={preset:?} os={os:?}"
+            );
+        }
     }
 }
