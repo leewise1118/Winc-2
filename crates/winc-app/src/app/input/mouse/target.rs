@@ -274,6 +274,16 @@ impl App {
         }
 
         match self.target_at(x, y) {
+            Target::Editor if self.agent_in_editor() => Hover::Agent(self.agent_hit(true, x, y)),
+            Target::Panel(Hover::None)
+                if self.sidebar_view_shown(crate::layout::SidebarView::Agent)
+                    && self
+                        .sidebar_view_rect(crate::layout::SidebarView::Agent)
+                        .contains(x, y)
+                    && y >= crate::theme::TOP_BAR_END =>
+            {
+                Hover::Agent(self.agent_hit(false, x, y))
+            }
             Target::WindowControl(control) => Hover::WindowControl(control),
             Target::ResizeEdge(direction) => Hover::ResizeEdge(direction),
             Target::Notice(id) => Hover::Notice(id),
@@ -1129,7 +1139,7 @@ impl App {
         }
         let (x, y) = self.pointer.mouse;
         self.track_markdown_drag_hover(x, y);
-        let hover = self.hover_at(x, y);
+        let hover = self.in_hovered_pane(|app| app.hover_at(x, y));
         if hover != self.pointer.hover {
             self.set_hover(hover);
             self.update_cursor_icon();

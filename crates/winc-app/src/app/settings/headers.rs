@@ -6,6 +6,7 @@ use crate::layout::kept;
 impl App {
     /// 按配置重新列出请求头：打开设置、配置文件改动和提交请求头之后调用。
     pub(in crate::app) fn refresh_ai_header_rows(&mut self) {
+        self.refresh_acp();
         let names = self.config.ai_headers.keys().map(|name| kept(name));
         self.settings.listed.ai_headers = names.collect();
     }

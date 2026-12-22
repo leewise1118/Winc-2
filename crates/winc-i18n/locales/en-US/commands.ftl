@@ -242,6 +242,7 @@ cmd-dock-agent = Dock Agent Panel
 cmd-split-agent = Move Agent Panel to Split Right
 cmd-agent-to-editor = Move Agent Panel to Editor
 cmd-toggle-agent = Toggle Agent Panel
+cmd-attach-agent-context = Add File or Selection to Agent
 cmd-show-files = Show Files
 cmd-show-outline = Show Outline
 cmd-increase-font-size = Increase Font Size

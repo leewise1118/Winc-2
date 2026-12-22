@@ -9,6 +9,9 @@ pub(super) const AREA_LINE: f32 = 20.0;
 /// 按它的行数定，再交给 [`draw_area_field`] 绘制：一帧里只测量一次宽度、只做一次折行。
 pub(super) struct AreaWrap {
     /// 排版用的文字：输入法组字中的文字插在光标处。
+    hidden: Vec<bool>,
+    font: Option<Font>,
+    pub(super) line_height: f32,
     display: String,
     /// 组字中的文字的字节数。
     preedit: usize,
@@ -27,6 +30,62 @@ pub(super) struct AreaWrap {
 }
 
 impl AreaWrap {
+    // Give rendered blocks whole display rows. Keep the original byte stops for
+    // keyboard navigation, selection, undo and the active block's IME position.
+    pub(super) fn reserve_blocks(
+        &mut self,
+        blocks: impl Iterator<Item = (usize, usize, usize, usize)>,
+        caret: usize,
+    ) -> Vec<(usize, usize)> {
+        let mut positions = Vec::new();
+        let mut extra = vec![0; self.lines() + 1];
+        let mut hidden = vec![false; self.lines()];
+        let mut added = 0;
+        let display_at = |pos| if pos > caret { pos + self.preedit } else { pos };
+        for (i, start, end, rows) in blocks {
+            let from = self
+                .row_starts
+                .partition_point(|&b| b <= display_at(start))
+                .saturating_sub(1);
+            let to = self.row_starts.partition_point(|&b| b < display_at(end));
+            if from >= to || hidden[from] {
+                continue;
+            }
+            positions.push((i, from + added));
+            hidden[from..to].fill(true);
+            extra[to] = rows.saturating_sub(to - from);
+            added += extra[to];
+        }
+        if positions.is_empty() {
+            return positions;
+        }
+        let mut offsets = Vec::with_capacity(self.lines());
+        let mut starts = Vec::with_capacity(self.lines() + added);
+        for (i, &start) in self.row_starts.iter().enumerate() {
+            offsets.push((starts.len() - i) as u32);
+            starts.push(start);
+            self.hidden.push(hidden[i]);
+            for _ in 0..extra[i + 1] {
+                starts.push(*self.row_starts.get(i + 1).unwrap_or(&self.display.len()));
+                self.hidden.push(true);
+            }
+        }
+        let shift = |row: &mut u32| *row += offsets[*row as usize];
+        for r in &mut self.rows {
+            shift(r);
+        }
+        for (r, _, _) in &mut self.ends {
+            shift(r);
+        }
+        if let Some((r, _)) = &mut self.caret {
+            shift(r);
+        }
+        shift(&mut self.preedit_span.0.0);
+        shift(&mut self.preedit_span.1.0);
+        self.row_starts = starts;
+        positions
+    }
+
     /// 折行以后有几行。
     pub(super) fn lines(&self) -> usize {
         self.row_starts.len()
@@ -52,6 +111,18 @@ pub(crate) fn wrap_area_field(
     width: f32,
     field: &mut TextField,
     focused: bool,
+) -> AreaWrap {
+    wrap_area_with_font(app, frame, width, field, focused, None, AREA_LINE)
+}
+
+pub(super) fn wrap_area_with_font(
+    app: &App,
+    frame: &mut Frame<'_>,
+    width: f32,
+    field: &mut TextField,
+    focused: bool,
+    font: Option<Font>,
+    line_height: f32,
 ) -> AreaWrap {
     let preedit = if focused {
         app.ime.field_preedit.as_str()
@@ -82,7 +153,11 @@ pub(crate) fn wrap_area_field(
     // 当前行中最近一个可折行的边界在 `all` 中的下标，以及上一个字素的最后一个字符。
     let mut opportunity: Option<usize> = None;
     let mut previous: Option<char> = None;
-    let widths = grapheme_widths(frame, Font::ui(app.fonts.ui), &display);
+    let widths = grapheme_widths(
+        frame,
+        font.unwrap_or_else(|| Font::ui(app.fonts.ui)),
+        &display,
+    );
     for ((start, grapheme), &w) in display.grapheme_indices(true).zip(&widths) {
         let end = start + grapheme.len();
         if grapheme == "\n" {
@@ -142,6 +217,9 @@ pub(crate) fn wrap_area_field(
         rows.push(boundary.row);
     }
     AreaWrap {
+        hidden: Vec::new(),
+        font,
+        line_height,
         display,
         preedit: pl,
         row_starts,
@@ -170,6 +248,9 @@ pub(crate) fn draw_area_field(
 ) -> Option<Rect> {
     let p = &*app.palette;
     let AreaWrap {
+        hidden,
+        font,
+        line_height,
         display,
         preedit: pl,
         row_starts,
@@ -183,21 +264,25 @@ pub(crate) fn draw_area_field(
     // 纵向滚动：光标或文字变了，光标（组字文字的末尾）所在的行露在区域里；都没变时保持
     // 滚轮设定的滚动量。滚动量不超出文字范围。
     let caret_row = pre_end.0;
-    let visible = (area.h / AREA_LINE).floor().max(1.0) as u32;
+    let visible = (area.h / line_height).floor().max(1.0) as u32;
     let last_row = row_starts.len() as u32 - 1;
     let follow = (field.caret(), display.len());
     let mut scroll = field.view.scroll;
-    if field.view.follow != Some(follow) {
-        let caret_top = caret_row as f32 * AREA_LINE;
+    if field.view.follow != Some(follow)
+        || field.view.line_height != line_height
+        || field.view.area.w != area.w
+        || field.view.area.h != area.h
+    {
+        let caret_top = caret_row as f32 * line_height;
         if caret_top < scroll {
             scroll = caret_top;
         } else if caret_row >= visible
-            && caret_top + AREA_LINE > scroll + visible as f32 * AREA_LINE
+            && caret_top + line_height > scroll + visible as f32 * line_height
         {
-            scroll = (caret_row + 1 - visible) as f32 * AREA_LINE;
+            scroll = (caret_row + 1 - visible) as f32 * line_height;
         }
     }
-    let max = (last_row + 1).saturating_sub(visible) as f32 * AREA_LINE;
+    let max = (last_row + 1).saturating_sub(visible) as f32 * line_height;
     let scroll = scroll.clamp(0.0, max);
     let top = area.y - scroll;
     field.view = FieldView {
@@ -208,21 +293,40 @@ pub(crate) fn draw_area_field(
         rows,
         ends,
         top,
-        line_height: AREA_LINE,
+        line_height,
         measured: None,
         follow: Some(follow),
         wheeled: None,
     };
     let view = &field.view;
-    let band = |row: u32| Rect::new(area.x, top + row as f32 * AREA_LINE, area.w, AREA_LINE);
+    let band = |row: u32| Rect::new(area.x, top + row as f32 * line_height, area.w, line_height);
 
+    let caret_h = (line_height - 4.).max(1.);
+    let metrics = font.map(|f| (f, frame.metrics(f)));
+    let draw_text = |frame: &mut Frame<'_>, row: Rect, text: &str, color| {
+        if let Some((font, m)) = &metrics {
+            let baseline = baseline_in(row, m.ascent, m.descent);
+            frame.text(*font, (area.x, baseline), text, color, area);
+        } else {
+            ui_text(frame, app, area.x, row, text, color, area);
+        }
+    };
+    let paint_caret = |frame: &mut Frame<'_>, x: f32, row: Rect| {
+        let x = (x - CARET_W / 2.).min(area.right() + 3. - CARET_W);
+        frame.rect_clipped(
+            Rect::new(x, row.y + 2., CARET_W, caret_h),
+            0.,
+            p.caret,
+            area.inset(-3., 0.),
+        );
+    };
     if display.is_empty() {
-        ui_text(frame, app, area.x, band(0), placeholder, p.text_dim, area);
+        draw_text(frame, band(0), placeholder, p.text_dim);
         // 光标与输入文字后的位置相同，位于文字起点，不向左越出文字区域。
         if focused && app.blink.visible {
-            draw_field_caret(frame, p, area.x, band(0), area.inset(-3.0, 0.0));
+            paint_caret(frame, area.x, band(0));
         }
-        return focused.then(|| Rect::new(area.x, area.y + 2.0, 2.0, 16.0));
+        return focused.then(|| Rect::new(area.x, area.y + 2.0, 2.0, caret_h));
     }
 
     // 选区：逐行绘制（有选区时没有组字，边界就是输入框里的位置）。边界按行排列，逐行向下计算。
@@ -251,7 +355,7 @@ pub(crate) fn draw_area_field(
             // 选区跨过行尾时多绘制 6 逻辑像素，表示换行符也被选中。
             let tail = if to > last.0 { 6.0 } else { 0.0 };
             let (x0, x1) = (area.x + x_at(a), area.x + x_at(b) + tail);
-            let rect = Rect::new(x0, band(r).y + 1.0, (x1 - x0).max(2.0), AREA_LINE - 2.0);
+            let rect = Rect::new(x0, band(r).y + 1.0, (x1 - x0).max(2.0), line_height - 2.0);
             frame.rect_clipped(rect, 3.0, color, area);
         }
     }
@@ -259,11 +363,14 @@ pub(crate) fn draw_area_field(
     // 文字：每个显示行一段，从这一行的起点到下一行的起点，去掉行尾的换行符。
     let color = if focused { p.text } else { p.text_muted };
     for (r, &start) in row_starts.iter().enumerate() {
+        if hidden.get(r) == Some(&true) {
+            continue;
+        }
         let end = row_starts.get(r + 1).copied().unwrap_or(display.len());
         let segment = display[start..end].trim_end_matches('\n');
         let line = band(r as u32);
         if line.bottom() > area.y && line.y < area.bottom() {
-            ui_text(frame, app, area.x, line, segment, color, area);
+            draw_text(frame, line, segment, color);
         }
     }
 
@@ -273,16 +380,16 @@ pub(crate) fn draw_area_field(
             let x0 = if r == pre_start.0 { pre_start.1 } else { 0.0 };
             let x1 = if r == pre_end.0 { pre_end.1 } else { area.w };
             let line = band(r);
-            let underline = Rect::new(area.x + x0, line.y + line.h / 2.0 + 8.0, x1 - x0, 1.0);
+            let underline = Rect::new(area.x + x0, line.y + line.h - 2., x1 - x0, 1.0);
             frame.rect_clipped(underline, 0.0, p.accent, area);
         }
     }
 
     if let Some((row, x)) = caret.filter(|_| focused && app.blink.visible && from == to) {
-        draw_field_caret(frame, p, area.x + x, band(row), area.inset(-3.0, 0.0));
+        paint_caret(frame, area.x + x, band(row));
     }
     let (row, x) = caret.unwrap_or(pre_end);
-    focused.then(|| Rect::new(area.x + x, band(row).y + 2.0, 2.0, 16.0))
+    focused.then(|| Rect::new(area.x + x, band(row).y + 2.0, 2.0, caret_h))
 }
 
 /// 输入光标的宽度（逻辑像素）。

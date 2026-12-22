@@ -124,6 +124,26 @@ impl App {
         } else {
             m.control_key()
         };
+        if self.focus == Focus::Editor && !self.agent_in_editor() {
+            self.conversation.controls.follow = false;
+        }
+        if self.agent_focused()
+            && event.logical_key == Key::Named(NamedKey::Escape)
+            && !self.conversation.controls.menu.is_empty()
+        {
+            self.conversation.controls.menu.clear();
+            self.request_redraw();
+            return;
+        }
+        if self.agent_focused()
+            && self.agent_sidebar.open
+            && !self.modal_open()
+            && event.logical_key == Key::Named(NamedKey::Escape)
+        {
+            self.agent_sidebar.open = false;
+            self.request_redraw();
+            return;
+        }
         let base = self.key_base(event);
         let stroke = self.stroke_of(
             &event.logical_key,
@@ -215,6 +235,53 @@ impl App {
         // 的按键继续按原有的顺序处理。
         // 两步组合键的第二步仍由键位表处理；Vim 没有带 `Alt` 的命令，应用绑定的 `Alt` 组合归应用。
         // 就地重命名期间按键照常输入，不交给 Vim 层。
+        if self.agent_focused()
+            && event.logical_key != Key::Named(NamedKey::Escape)
+            && !self.pointer.modifiers.alt_key()
+            && self.overlays.alert.is_none()
+        {
+            if self
+                .session_panel(self.agent_in_editor())
+                .is_some_and(|(_, overlay)| overlay)
+            {
+                self.agent_sidebar.open = false;
+                if event.logical_key == Key::Named(NamedKey::Enter) {
+                    self.request_redraw();
+                    return;
+                }
+            }
+            if modifier {
+                return;
+            }
+            if cmd && base == "0" && !m.shift_key() {
+                if self.config.markdown_size.take().is_some() {
+                    self.save_config();
+                    self.request_redraw();
+                }
+                return;
+            }
+            if cmd
+                && base == "c"
+                && let Some(text) = self.conversation.transcript.selected()
+            {
+                self.set_clipboard(text, false);
+                return;
+            }
+            self.conversation.transcript.selection = None;
+            if event.logical_key == Key::Named(NamedKey::Enter) {
+                if self.ime.field_preedit.is_empty() && !event.repeat {
+                    if self.pointer.modifiers.shift_key() {
+                        self.edit_field(|f| f.insert("\n"));
+                    } else if !self.conversation.busy || self.conversation.has_prompt() {
+                        self.submit_input(cmd);
+                    }
+                }
+            } else {
+                self.on_key_field(event, &base, cmd);
+            }
+            self.request_redraw();
+            return;
+        }
         if self.vim.is_some()
             && !self.lsp_renaming()
             && self.pending_chord.is_none()
@@ -1150,6 +1217,7 @@ impl App {
                     });
                 }
                 "c" | "x" => return self.copy_field(base == "x"),
+                "v" if self.agent_focused() => return self.paste(),
                 "z" if shift => return self.edit_field(TextField::redo),
                 "z" => return self.edit_field(TextField::undo),
                 "y" if !mac => return self.edit_field(TextField::redo),

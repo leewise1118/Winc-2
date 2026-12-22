@@ -255,6 +255,7 @@ impl Action {
             SplitAgent => t!("cmd-split-agent"),
             AgentToEditor => t!("cmd-agent-to-editor"),
             ToggleAgent => t!("cmd-toggle-agent"),
+            AttachAgentContext => t!("cmd-attach-agent-context"),
             ShowOutline => t!("cmd-show-outline"),
             IncreaseFontSize => t!("cmd-increase-font-size"),
             DecreaseFontSize => t!("cmd-decrease-font-size"),

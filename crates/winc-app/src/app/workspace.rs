@@ -9,10 +9,11 @@
 
 use super::*;
 
+pub(in crate::app) mod agent;
 pub(super) mod background_save;
 pub(super) mod compare;
 mod copy_prompt;
-mod agent;
+pub use agent::AgentHit;
 pub(crate) use copy_prompt::PromptCopyError;
 pub(crate) mod aux_tabs;
 pub(super) mod copying;

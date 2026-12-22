@@ -623,6 +623,21 @@ fn draw_row(
             );
             None
         }
+        SettingControl::Button if matches!(row.setting, Setting::Acp(_)) => {
+            let Setting::Acp(a) = row.setting else {
+                unreachable!()
+            };
+            draw_action_button(
+                app,
+                frame,
+                row.control,
+                a.button(),
+                ButtonRole::Normal,
+                true,
+                hovered,
+            );
+            None
+        }
         SettingControl::Button => {
             // 不支持应用内更新时说明行已写明原因，不显示按钮；正在检查、下载时按钮变淡。找到
             // 新版本以后按钮接着更新（见 `App::update_action`）。
@@ -986,7 +1001,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
     let editing = matches!(&app.settings.editing, Some((s, _)) if *s == row.setting);
     let hovered = app.settings.hover == Some(SettingsPart::Field(row.setting));
     let font = row.setting.control() == SettingControl::Font;
-    let browse = row.setting.is_plugin_path();
+    let browse = row.setting.has_path_picker();
     let on_menu = (font && app.settings.hover == Some(SettingsPart::FontMenu(row.setting)))
         || (browse && app.settings.hover == Some(SettingsPart::Browse(row.setting)));
     let hovered = hovered || on_menu;
@@ -1031,6 +1046,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::HostEnv(_) => (app.host_value(row.setting), ""),
         Setting::AddHostEnv => (None, t!("settings-host-env-placeholder")),
         Setting::Proxy => (None, t!("settings-proxy-placeholder")),
+        Setting::Acp(a) => (app.acp_display(a), a.hint()),
         Setting::AiHeader(name) => (app.config.ai_headers.get(name).cloned(), ""),
         Setting::AddAiHeader => (None, t!("settings-ai-header-placeholder")),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),

@@ -45,7 +45,8 @@ impl App {
     /// 返回当前持有焦点的输入框；焦点不在输入框上时返回 `None`。
     pub(super) fn focused_field(&mut self) -> Option<&mut TextField> {
         match self.focus {
-            Focus::Agent => None,
+            Focus::Agent => Some(&mut self.conversation.input),
+            Focus::Editor if self.agent_in_editor() => Some(&mut self.conversation.input),
             Focus::Search => Some(&mut self.bars.find.input),
             Focus::Replace => Some(&mut self.bars.find.replace_input),
             Focus::Prompt => self.prompt_field_mut(),
@@ -149,6 +150,13 @@ impl App {
 
     /// 复制输入框中选中的文字；`cut` 为 `true` 时同时删除选中的文字。
     pub(super) fn copy_field(&mut self, cut: bool) {
+        if !cut
+            && self.agent_focused()
+            && let Some(text) = self.conversation.transcript.selected()
+        {
+            self.set_clipboard(text, false);
+            return;
+        }
         let Some(text) = self
             .focused_field()
             .filter(|f| !f.is_masked())

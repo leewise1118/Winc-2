@@ -7,7 +7,8 @@ impl App {
     /// 返回侧栏顶部切换按钮、搜索面板和大纲（含编辑区右侧的大纲）中的悬停目标；不在这些位置
     /// 时返回 `None`。
     pub(super) fn panel_hover_at(&self, x: f32, y: f32) -> Option<Hover> {
-        let in_sidebar = self.layout.sidebar.contains(x, y) || self.layout.right_sidebar.contains(x, y);
+        let in_sidebar =
+            self.layout.sidebar.contains(x, y) || self.layout.right_sidebar.contains(x, y);
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
@@ -28,7 +29,12 @@ impl App {
             return Some(Hover::None);
         }
         // 第二行的项目和分支，三个视图都一样。
-        if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
+        if self
+            .hits
+            .sidebar_projects
+            .iter()
+            .any(|rect| rect.contains(x, y))
+        {
             return Some(Hover::ProjectName);
         }
 
@@ -44,7 +50,13 @@ impl App {
         }
 
         // 提交视图：输入框之外按绘制时记下的位置找。
-        if self.commit_shown() && (self.sidebar_view_rect(crate::layout::SidebarView::Commit).contains(x, y) || self.in_commit_overflow(x, y)) && y >= crate::theme::TOP_BAR_END {
+        if self.commit_shown()
+            && (self
+                .sidebar_view_rect(crate::layout::SidebarView::Commit)
+                .contains(x, y)
+                || self.in_commit_overflow(x, y))
+            && y >= crate::theme::TOP_BAR_END
+        {
             // 分隔条由 `Target::Splitter` 处理，写全名的那一行除外（见 `on_sidebar_splitter`）。
             if self.on_sidebar_splitter(x, y) {
                 return None;
@@ -239,7 +251,11 @@ impl App {
             Some(SettingsPart::FontMenu(setting)) => self.settings_open_menu(setting),
             Some(SettingsPart::Browse(setting)) => {
                 self.settings.selected = setting;
-                self.browse_plugin_setting(setting);
+                if setting == crate::layout::Setting::Acp(crate::layout::Acp::Command) {
+                    self.browse_acp_program();
+                } else {
+                    self.browse_plugin_setting(setting);
+                }
             }
             Some(SettingsPart::Decrease(setting)) => {
                 self.settings.selected = setting;
@@ -448,7 +464,8 @@ impl App {
 
     /// 是否已处理对侧栏顶部切换按钮、搜索面板或大纲（含编辑区右侧的大纲）的点击。
     pub(super) fn click_panel(&mut self, x: f32, y: f32) -> bool {
-        let in_sidebar = self.layout.sidebar.contains(x, y) || self.layout.right_sidebar.contains(x, y);
+        let in_sidebar =
+            self.layout.sidebar.contains(x, y) || self.layout.right_sidebar.contains(x, y);
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             self.click_outline(x, y);
             return true;
@@ -480,7 +497,12 @@ impl App {
             self.click_agent(false, x, y);
             return true;
         }
-        if self.hits.sidebar_projects.iter().any(|rect| rect.contains(x, y)) {
+        if self
+            .hits
+            .sidebar_projects
+            .iter()
+            .any(|rect| rect.contains(x, y))
+        {
             self.open_project_menu();
             return true;
         }
@@ -496,7 +518,13 @@ impl App {
             return true;
         }
 
-        if self.commit_shown() && (self.sidebar_view_rect(crate::layout::SidebarView::Commit).contains(x, y) || self.in_commit_overflow(x, y)) && y >= crate::theme::TOP_BAR_END {
+        if self.commit_shown()
+            && (self
+                .sidebar_view_rect(crate::layout::SidebarView::Commit)
+                .contains(x, y)
+                || self.in_commit_overflow(x, y))
+            && y >= crate::theme::TOP_BAR_END
+        {
             if self.on_sidebar_splitter(x, y) {
                 return false;
             }
@@ -510,7 +538,9 @@ impl App {
             return true;
         }
 
-        if !self.panel_shown() || !(self.panel_rect().contains(x, y) || self.in_result_overflow(x, y)) {
+        if !self.panel_shown()
+            || !(self.panel_rect().contains(x, y) || self.in_result_overflow(x, y))
+        {
             return false;
         }
 

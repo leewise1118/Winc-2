@@ -121,7 +121,10 @@ impl App {
     /// 返回指定侧栏（`right = false` 为左侧，`true` 为右侧）露出的比例。
     pub(in crate::app) fn sidebar_shown_side(&self, right: bool) -> f32 {
         let (visible, motion) = if right {
-            (self.panels.sidebar.right_visible, self.panels.sidebar.right_motion)
+            (
+                self.panels.sidebar.right_visible,
+                self.panels.sidebar.right_motion,
+            )
         } else {
             (self.panels.sidebar.visible, self.panels.sidebar.motion)
         };
@@ -180,6 +183,12 @@ impl App {
             return;
         }
 
+        if !visible
+            && self.sidebar_view_on_right(SidebarView::Agent) == right
+            && self.sidebar_view_shown(SidebarView::Agent)
+        {
+            self.conversation.stop();
+        }
         let from = self.sidebar_shown_side(right);
         let motion = self
             .clock(SIDEBAR_ANIMATION)

@@ -82,33 +82,20 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 4] {
     ]
 }
 
-fn draw_agent(app: &App, frame: &mut Frame<'_>, editor: bool) {
-    let (row, move_button, split) = app.agent_header(editor);
-    let right = app.sidebar_view_on_right(crate::layout::SidebarView::Agent);
-    let p = &app.palette;
-    let color = if (editor && app.focus == crate::app::Focus::Editor && !app.showing_background_pane())
-        || (!editor && app.focus == crate::app::Focus::Agent)
-    {
-        p.accent
-    } else {
-        p.text_muted
-    };
-    ui_text(frame, app, row.x + 12.0, row, "Agent", color, row);
-    for button in [move_button, split] {
-        if button.contains(app.mouse().0, app.mouse().1) {
-            frame.rect_clipped(button.inset(3.0, 3.0), 5.0, p.current_file, row);
-        }
-    }
-    if editor {
-        icons::panel(frame, center(move_button), right, color, row);
-    } else {
-        icons::to_editor(frame, center(move_button), right, color, row);
-    }
-    icons::split(frame, center(split), color, row);
-}
+pub(crate) mod embedded;
+mod transcript;
+
+mod agent;
+use agent::draw_agent;
 
 /// 绘制编辑区；差异和日志的点击区域裁剪在编辑区内，包括终端最大化后的零宽、零高区域。
 fn draw_editor(app: &mut App, frame: &mut Frame<'_>) {
+    // 切换到 Agent 或终端时也要清空上一标签的预览命中区，避免拦截点击和滚轮。
+    app.preview.markdown.area = Rect::default();
+    app.preview.pdf.area = Rect::default();
+    app.preview.pdf.page = None;
+    app.preview.pdf.strip = Rect::default();
+
     if app.agent_in_editor() {
         draw_agent(app, frame, true);
     } else if app.editor.active().is_some_and(|doc| doc.terminal) {

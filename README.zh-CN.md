@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="Winc" width="128" />
 </p>
 
 <h1 align="center">Winc</h1>

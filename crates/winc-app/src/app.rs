@@ -8,6 +8,7 @@
 pub(crate) mod debug;
 
 pub(crate) mod animation;
+pub(crate) mod conversation;
 pub(crate) mod diff;
 pub(crate) mod editor;
 mod fields;
@@ -164,6 +165,10 @@ pub enum UserEvent {
     DebugApproved(bool),
     /// 语言服务器有事件等待本窗口处理。
     Lsp(u64),
+    /// ACP Agent 后台线程有事件等待本窗口处理。
+    Agent,
+    /// Finished an isolated ACP probe.
+    AcpProbe(u64, bool),
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
     /// 终端安装结束后，在原主机重新检查语言服务器。
@@ -768,6 +773,21 @@ enum Drag {
         start_x: f32,
         start_width: f32,
     },
+    AgentText,
+    AgentScroll {
+        bottom_bar: bool,
+        editor: bool,
+        grab: f32,
+    },
+    /// 拖动 Agent 会话列表右侧的分隔线。
+    AgentQueue {
+        id: usize,
+    },
+    AgentSessions {
+        start_x: f32,
+        start_width: f32,
+        editor: bool,
+    },
     /// 拖动日志标签中分支面板的右边缘：按下时的横坐标、面板当时的宽度。
     LogBranches {
         start_x: f32,
@@ -983,6 +1003,9 @@ pub struct App {
     pub key_path: status::breadcrumb::KeyPath,
     /// 侧栏及其中的面板：文件树、搜索、大纲，以及文件树中的重命名和拖入。
     pub(crate) panels: workspace::Panels,
+    pub(crate) conversation: conversation::Conversation,
+    pub(crate) agent_sessions: Vec<conversation::Conversation>,
+    pub(crate) agent_sidebar: conversation::SessionSidebar,
     /// 滚动的状态：滚轮与触控板的输入、平滑滚动的过渡、惯性滚动和滚动条的显示。
     pub(crate) scroll: scroll::ScrollState,
 
@@ -1293,6 +1316,7 @@ impl App {
     /// 按住鼠标时切换到其他应用不会收到松开事件；若不结束拖动，切回后即使未按键，
     /// 移动鼠标时分隔条、选区、滚动条和标签仍会跟随移动。
     fn drop_drags(&mut self) {
+        self.conversation.transcript.pressed = None;
         self.cancel_tree_drag();
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();

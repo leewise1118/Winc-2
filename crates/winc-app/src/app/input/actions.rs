@@ -548,6 +548,7 @@ impl App {
             SplitAgent => self.split_agent(),
             AgentToEditor => self.agent_to_editor(),
             ToggleAgent => self.toggle_agent(),
+            AttachAgentContext => self.attach_agent_context(),
             IncreaseFontSize => self.step_font_size(Some(true)),
             DecreaseFontSize => self.step_font_size(Some(false)),
             ResetFontSize => self.step_font_size(None),

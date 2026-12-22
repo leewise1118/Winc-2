@@ -64,6 +64,11 @@ impl App {
             return;
         }
 
+        if let Hover::Agent(hit) = self.hover_at(x, y) {
+            self.agent_context_menu(hit, x, y);
+            return;
+        }
+
         // 正在输入名字时点击了右键：先提交名字，与点击其他位置时相同。
         if self.panels.name_input.is_some()
             && !self.name_input_rect().is_some_and(|r| r.contains(x, y))
@@ -207,6 +212,7 @@ impl App {
             return;
         }
         let entries = match &target {
+            MenuTarget::AgentPanel => self.agent_menu_entries(),
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {
                     Task::Format => &self.settings.listed.format,
@@ -1272,7 +1278,9 @@ impl App {
     pub(in crate::app) fn open_project_menu(&mut self) {
         self.git_discover();
         self.git_scan_repositories();
-        let Some(hit) = self.project_header_hit() else { return };
+        let Some(hit) = self.project_header_hit() else {
+            return;
+        };
         self.open_button_menu(MenuButton::Project, MenuTarget::Project, menu_below(hit));
     }
 

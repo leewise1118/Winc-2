@@ -578,7 +578,6 @@ fn trash_name() -> &'static str {
 ///
 /// 第一次单击可能在当前线程上运行 `git` 等外部程序（测试中后台任务就地执行），负载高时耗时
 /// 超过连击的间隔，第二次按下会被当作单击。
-#[cfg(unix)]
 pub(super) fn double_click(app: &mut App, at: (f32, f32)) {
     click(app, at);
     if let Some(last) = &mut app.pointer.last_click {

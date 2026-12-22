@@ -9,6 +9,23 @@ impl App {
     ///
     /// 左键按在按钮上时先不执行，留到松开（见 [`App::release_button`]）。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        // A new press supersedes a selection whose release was lost outside the window.
+        if button == MouseButton::Left
+            && (self.pointer.drag == Drag::AgentText
+                || (self.pointer.drag == Drag::Field && self.agent_focused()))
+        {
+            self.pointer.drag = Drag::None;
+            self.conversation.transcript.pressed = None;
+            self.refresh_pointer_hover();
+            self.update_cursor_icon();
+        }
+        let (x, y) = self.pointer.mouse;
+        if self.conversation.controls.follow
+            && !self.agent_in_editor()
+            && self.layout.editor.contains(x, y)
+        {
+            self.conversation.controls.follow = false;
+        }
         // 上一次按下没有收到松开：不再等它。
         self.pointer.deferred_press = None;
         if button == MouseButton::Left && self.defers_press() {

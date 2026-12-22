@@ -323,6 +323,7 @@ pub enum Action {
     SplitAgent,
     AgentToEditor,
     ToggleAgent,
+    AttachAgentContext,
     ShowOutline,
     IncreaseFontSize,
     DecreaseFontSize,

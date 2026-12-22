@@ -171,6 +171,7 @@ pub(super) const COMMON: &[PresetRow] = &[
     row(DebugPanel, Global, &["cmd+shift+d"], &["ctrl+shift+d"]),
     row(DebugConsole, Global, &["cmd+alt+y"], &["ctrl+alt+y"]),
     row(ToggleAgent, Everywhere, &["alt+cmd+a"], &["ctrl+alt+a"]),
+    row(AttachAgentContext, Editor, &["alt+cmd+i"], &["ctrl+alt+i"]),
     row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["shift+alt+1"]),
     row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
     row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),

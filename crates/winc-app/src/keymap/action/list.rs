@@ -248,6 +248,7 @@ pub const ACTIONS: &[Action] = {
         SplitAgent,
         AgentToEditor,
         ToggleAgent,
+        AttachAgentContext,
         ShowOutline,
         IncreaseFontSize,
         DecreaseFontSize,

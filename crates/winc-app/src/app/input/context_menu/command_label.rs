@@ -74,6 +74,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::KeymapPreset(preset) => preset.title(),
         MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
         MenuCommand::PluginGrant(..)
+        | MenuCommand::AgentChoice(_)
         | MenuCommand::PluginChoice(_)
         | MenuCommand::PluginPick(_) => "",
         MenuCommand::PickPluginFolder => t!("settings-plugin-pick-folder"),

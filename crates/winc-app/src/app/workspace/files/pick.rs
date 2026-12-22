@@ -577,6 +577,14 @@ impl App {
             | Pick::PluginInputFolder { field, .. }
             | Pick::PluginInputSaveFile { field, .. } => match field {
                 PickField::Input(index) => self.plugin_input_picked(index, path),
+                PickField::Setting(setting)
+                    if *setting == crate::layout::Setting::Acp(crate::layout::Acp::Command) =>
+                {
+                    self.commit_acp_field(
+                        crate::layout::Acp::Command,
+                        path.to_string_lossy().into_owned(),
+                    )
+                }
                 PickField::Setting(setting) => self.plugin_setting_picked(*setting, path),
             },
             Pick::SaveAs(id) => {

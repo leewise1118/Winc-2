@@ -270,6 +270,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.restore_terminal_for_window();
         self.restore_aux_for_window();
         self.restore_sidebar_for_window();
+        self.restore_agent_panel();
 
         // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
         // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
@@ -554,6 +555,11 @@ impl App {
     /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
     /// 也核对一次，兜住后台任务的完成。
     pub(in crate::app) fn settle_focus(&mut self) {
+        if self.pointer.drag == crate::app::Drag::AgentText && !self.agent_focused() {
+            self.pointer.drag = crate::app::Drag::None;
+            self.conversation.transcript.pressed = None;
+            self.update_cursor_icon();
+        }
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
         }
@@ -650,6 +656,8 @@ impl App {
             UserEvent::Dap => self.poll_dap(),
             UserEvent::DebugApproved(ok) => self.debug_approved(ok),
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
+            UserEvent::Agent => self.poll_agent(),
+            UserEvent::AcpProbe(id, ok) => self.acp_result(id, ok),
             UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::LspInstallChecked(result) => self.lsp_installed(&result),
             UserEvent::ConfigChecked(id, checked) => self.config_checked(id, checked, false),
@@ -1121,6 +1129,16 @@ impl App {
 
         earliest(&mut wake, self.unseen_reclaim_tick(now));
 
+        if let Some(at) = self.conversation.transcript.pulse_due {
+            if !self.conversation.show_pulse() || !self.animations_on() || self.unseen() {
+                self.conversation.transcript.pulse_due = None;
+            } else if now >= at {
+                self.conversation.transcript.pulse_due = None;
+                self.request_redraw();
+            } else {
+                earliest(&mut wake, Some(at));
+            }
+        }
         earliest(&mut wake, self.scrollbar_tick(now));
 
         earliest(&mut wake, self.settings_scroll_tick(now));

@@ -247,6 +247,7 @@ impl Action {
             SplitAgent => "Move Agent Panel to Split Right",
             AgentToEditor => "Move Agent Panel to Editor",
             ToggleAgent => "Toggle Agent Panel",
+            AttachAgentContext => "Add File or Selection to Agent",
             ShowOutline => "Show Outline",
             IncreaseFontSize => "Increase Font Size",
             DecreaseFontSize => "Decrease Font Size",

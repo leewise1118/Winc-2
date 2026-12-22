@@ -3353,6 +3353,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "winc-acp",
  "winc-backend",
  "winc-config",
  "winc-core",

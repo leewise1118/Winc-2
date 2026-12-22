@@ -49,6 +49,11 @@ impl App {
         }
 
         match menu.target {
+            MenuTarget::AgentPanel => {
+                if let MenuCommand::AgentChoice(index) = command {
+                    self.run_agent_menu(index);
+                }
+            }
             MenuTarget::Tree(path) => self.run_tree_command(command, path),
             MenuTarget::Tab(id) => self.run_tab_command(command, id),
             MenuTarget::CommitFile(path) => self.run_commit_file_command(command, path),

@@ -54,3 +54,31 @@ fn staging_groups_partition_index_and_worktree_changes() {
 
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn agent_opens_combined_git_preview() {
+    use crate::keymap::Action;
+    let folder = sample_folder("agent-combined-preview");
+    let mut app = app_with(&folder, false);
+    let root = app.editor.root().unwrap().to_path_buf();
+    app.git.status = Some(Status {
+        entries: vec![Entry {
+            path: root.join("short.rs"),
+            from: None,
+            staged: None,
+            unstaged: Some(Change::Modified),
+            is_dir: false,
+        }],
+        ..Status::default()
+    });
+    app.git.root = Some(root);
+    app.run_action(Action::ToggleAgent);
+    paint(&mut app);
+    let (_, git) = App::agent_navigation(app.agent_header(false).0);
+    click(&mut app, (git.x + 12., git.y + 12.));
+    paint(&mut app);
+    assert!(!app.combined_tab().unwrap().sections.is_empty());
+    let id = app.editor.active().unwrap().id;
+    click(&mut app, (git.x + 12., git.y + 12.));
+    assert_eq!(app.editor.active().unwrap().id, id);
+}

@@ -121,6 +121,8 @@ pub enum MenuButton {
 /// 菜单中的一条命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
+    /// Agent 面板弹出菜单中的一项。
+    AgentChoice(usize),
     /// 插件提供的菜单命令。
     PluginContribution(usize),
     /// 插件工具栏「更多」菜单中的按钮，参数为打开菜单时记下的按钮标识的序号。

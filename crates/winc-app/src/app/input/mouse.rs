@@ -49,6 +49,26 @@ impl App {
     pub(in crate::app) fn on_mouse_up(&mut self, button: MouseButton) {
         if button==MouseButton::Left && self.debug_drag(true){return;}
         if button == MouseButton::Left {
+            let t = &mut self.conversation.transcript;
+            let dragged = self.pointer.drag == Drag::AgentText;
+            if dragged {
+                self.pointer.drag = Drag::None;
+            }
+            let press = t.pressed.take();
+            if dragged
+                && let Some((x, y, Some(url))) = press
+                && (self.pointer.mouse.0 - x).abs() < 4.
+                && (self.pointer.mouse.1 - y).abs() < 4.
+                && t.selection.is_some_and(|(a, b)| a == b)
+            {
+                self.agent_open_url(&url);
+            }
+            if dragged {
+                self.refresh_pointer_hover();
+                self.update_cursor_icon();
+            }
+        }
+        if button == MouseButton::Left {
             self.release_button();
         }
         if button == MouseButton::Left && self.release_settings_plugin_button() {
@@ -124,8 +144,12 @@ impl App {
         } else if was_block {
             self.cancel_markdown_block_drag();
         }
-        let was_scrollbar = matches!(self.pointer.drag, Drag::Scrollbar { .. });
+        let was_scrollbar = matches!(
+            self.pointer.drag,
+            Drag::Scrollbar { .. } | Drag::AgentScroll { .. }
+        );
         let was_diff_split = matches!(self.pointer.drag, Drag::DiffSplit { .. });
+        let was_sessions = matches!(self.pointer.drag, Drag::AgentSessions { .. });
         let was_divider = matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
@@ -168,14 +192,14 @@ impl App {
             self.release_text_drag(at, dropped);
         }
         // 拖动分隔条期间不重新断行（`sync_wrap`）；松开后重绘，重绘前的布局按最终宽度断行。
-        if was_divider {
+        if was_divider || was_sessions || matches!(text_drag, Drag::AgentScroll { .. }) {
             self.request_redraw();
         }
         // 松开连接带后重绘，去掉拖动时的强调色竖线。
         if was_diff_split {
             self.request_redraw();
         }
-        if was_scrollbar || was_tab || was_block || was_diff_split {
+        if was_scrollbar || was_tab || was_block || was_diff_split || was_sessions {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
@@ -196,6 +220,69 @@ impl App {
     ///
     /// 触控板的手势阶段 `phase` 用于区分两次手势：调整字号与滚动的方向都在手势开始时确定。
     pub(in crate::app) fn on_wheel_event(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
+        let (x, y) = self.pointer.mouse;
+        let editor = self.agent_in_editor();
+        let agent = editor || self.sidebar_view_shown(crate::layout::SidebarView::Agent);
+        if agent
+            && !self.covered_by_overlay(x, y)
+            && let Some((side, overlay)) = self.session_panel(editor)
+            && (side.contains(x, y) || (overlay && self.agent_parts(editor).0.contains(x, y)))
+        {
+            let dy = match delta {
+                MouseScrollDelta::LineDelta(_, v) => v * 38.,
+                MouseScrollDelta::PixelDelta(d) => d.y as f32,
+            };
+            self.agent_sidebar.scroll =
+                (self.agent_sidebar.scroll - dy).clamp(0., self.session_scroll_max(side));
+            self.request_redraw();
+            return;
+        }
+        if agent && !self.covered_by_overlay(x, y) {
+            let (log, input, _) = self.agent_parts(editor);
+            if log.contains(x, y) || input.contains(x, y) {
+                let fresh = self.note_wheel_gesture(delta, phase);
+                if self.wheel_zoom_at(delta, fresh, Some(Zoomed::Markdown)) {
+                    return;
+                }
+            }
+        }
+        if agent && self.agent_parts(editor).1.contains(x, y) && !self.covered_by_overlay(x, y) {
+            let dy = match delta {
+                MouseScrollDelta::LineDelta(_, v) => {
+                    v * self.conversation.input.view.line_height * 2.
+                }
+                MouseScrollDelta::PixelDelta(d) => d.y as f32,
+            };
+            self.conversation.input.view.scroll -= dy;
+            self.request_redraw();
+            return;
+        }
+        if agent && self.agent_parts(editor).0.contains(x, y) && !self.covered_by_overlay(x, y) {
+            let dy = match delta {
+                MouseScrollDelta::LineDelta(_, v) => v * 45.,
+                MouseScrollDelta::PixelDelta(d) => d.y as f32,
+            };
+            let visible = ((self.agent_parts(editor).0.h - 18.) / 32.).clamp(1., 9.) as usize;
+            let menu = &mut self.conversation.controls;
+            if !menu.menu.is_empty() {
+                menu.page = if dy > 0. {
+                    menu.page.saturating_sub(1)
+                } else {
+                    (menu.page + 1).min(menu.menu.len().saturating_sub(visible))
+                };
+                self.request_redraw();
+                return;
+            }
+            let t = &mut self.conversation.transcript;
+            let top = (t.top - dy).clamp(0., t.max);
+            t.scroll = (top < t.max).then_some(top);
+            t.top = top;
+            self.request_redraw();
+            return;
+        }
+        if self.layout.editor.contains(x, y) {
+            self.conversation.controls.follow = false;
+        }
         let fresh = self.note_wheel_gesture(delta, phase);
         if !self.covered_by_overlay(self.pointer.mouse.0,self.pointer.mouse.1) && self.debug_wheel(match delta{
             MouseScrollDelta::LineDelta(_,y)=>-y*3.,
@@ -283,12 +370,6 @@ impl App {
     /// 触控板的一次手势是否调整字号在手势开始时确定：滚动途中按下修饰键仍是滚动，调整途中
     /// 松开修饰键后余下的滚动量丢弃。每个事件至多调整一档。`fresh` 表示触控板开始了新的手势。
     fn wheel_zoom(&mut self, delta: MouseScrollDelta, fresh: bool) -> bool {
-        let keys = self.pointer.modifiers;
-        let held = self.config.wheel_zoom != Some(false)
-            && self.command_held()
-            && keys.control_key() != keys.super_key()
-            && !keys.shift_key()
-            && !keys.alt_key();
         let zoomed = match self.target_at(self.pointer.mouse.0, self.pointer.mouse.1) {
             Target::Editor if self.on_pdf_body() => Some(Zoomed::Pdf),
             Target::Picture => Some(Zoomed::Picture),
@@ -297,6 +378,21 @@ impl App {
             Target::Terminal | Target::TerminalBlock(_) => Some(Zoomed::Terminal),
             _ => None,
         };
+        self.wheel_zoom_at(delta, fresh, zoomed)
+    }
+
+    fn wheel_zoom_at(
+        &mut self,
+        delta: MouseScrollDelta,
+        fresh: bool,
+        zoomed: Option<Zoomed>,
+    ) -> bool {
+        let keys = self.pointer.modifiers;
+        let held = self.config.wheel_zoom != Some(false)
+            && self.command_held()
+            && keys.control_key() != keys.super_key()
+            && !keys.shift_key()
+            && !keys.alt_key();
         let amount = match delta {
             MouseScrollDelta::LineDelta(_, y) => {
                 if !held || zoomed.is_none() {

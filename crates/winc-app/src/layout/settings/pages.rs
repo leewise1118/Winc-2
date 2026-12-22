@@ -450,6 +450,14 @@ impl SettingsPage {
                         vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
                     ),
                     group(
+                        t!("settings-acp-group"),
+                        if listed.acp.is_empty() {
+                            vec![S::Acp(Acp::New)]
+                        } else {
+                            listed.acp.clone()
+                        },
+                    ),
+                    group(
                         t!("settings-group-api"),
                         vec![
                             S::AiBaseUrl,
@@ -733,6 +741,7 @@ impl Setting {
             S::GitCommitHistory | S::GitLineCounts => SettingsPage::Git,
             S::GitRememberCredentials | S::GitTrustAllRepositories => SettingsPage::Git,
             S::GitGenerateCommitMessage
+            | S::Acp(_)
             | S::AiBaseUrl
             | S::AiApiKey
             | S::AiProtocol

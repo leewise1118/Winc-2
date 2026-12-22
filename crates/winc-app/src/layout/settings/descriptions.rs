@@ -169,6 +169,10 @@ impl Setting {
             Setting::GitLogPlacement => Some(t!("settings-git-log-placement-desc")),
             Setting::GitScanDepth => Some(t!("settings-git-scan-depth-desc")),
             Setting::GitPullMode => Some(t!("settings-git-pull-desc")),
+            Setting::Acp(Acp::Command) => Some(t!("settings-acp-vars")),
+            Setting::Acp(Acp::Env(_) | Acp::AddEnv) => Some(t!("settings-acp-secret")),
+            Setting::Acp(Acp::Test) => Some(t!("settings-acp-trusted")),
+            Setting::Acp(Acp::Arg(_)) => Some(t!("settings-acp-hint")),
             Setting::GitPath => Some(t!("settings-git-path-desc")),
             Setting::GitGenerateCommitMessage => {
                 Some(t!("settings-git-generate-commit-message-desc"))

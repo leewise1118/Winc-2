@@ -249,12 +249,16 @@ impl App {
                 }
                 let other = if right {
                     if self.layout.sidebar.w > 0.0 {
-                        self.layout.sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                        self.layout.sidebar.w
+                            + crate::theme::ISLAND_MARGIN
+                            + crate::theme::ISLAND_GAP / 2.0
                     } else {
                         0.0
                     }
                 } else if self.layout.right_sidebar.w > 0.0 {
-                    self.layout.right_sidebar.w + crate::theme::ISLAND_MARGIN + crate::theme::ISLAND_GAP / 2.0
+                    self.layout.right_sidebar.w
+                        + crate::theme::ISLAND_MARGIN
+                        + crate::theme::ISLAND_GAP / 2.0
                 } else {
                     0.0
                 };
@@ -386,6 +390,17 @@ impl App {
                 start_x,
                 start_left,
             } => self.drag_diff_split(x, start_x, start_left),
+            Drag::AgentScroll { editor, grab, .. } => self.drag_agent_scroll(editor, y, grab),
+            Drag::AgentQueue { id } => {
+                self.drag_prompt(id, x, y);
+            }
+            Drag::AgentSessions {
+                start_x,
+                start_width,
+                editor,
+            } => {
+                self.resize_sessions(editor, Some(start_width + (x - start_x)));
+            }
             Drag::LogBranches {
                 start_x,
                 start_width,
@@ -618,6 +633,15 @@ impl App {
                 ..
             } => {}
             Drag::Minimap { from, scroll } => self.drag_minimap(y, from, scroll),
+            Drag::AgentText => {
+                let t = &mut self.conversation.transcript;
+                if let Some(at) = t.at(x, y)
+                    && let Some(pair) = &mut t.selection
+                {
+                    pair.1 = at;
+                    self.request_redraw();
+                }
+            }
             Drag::LogText => self.drag_log_text(x, y),
             Drag::Hex => self.drag_hex(x, y),
             Drag::MarkdownText => self.drag_markdown(x, y),

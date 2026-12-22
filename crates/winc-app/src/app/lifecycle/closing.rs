@@ -520,6 +520,7 @@ impl App {
     }
 
     fn remove_all_tabs(&mut self) {
+        self.save_agent_panel();
         // 各窗格的文档都关掉：先合并成一个窗格。
         self.unsplit_editor();
         let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
@@ -596,6 +597,7 @@ impl App {
             self.vim_store_marks(id);
         }
         if let Some(doc) = self.editor.close(index) {
+            self.agent_tab_closed(doc.id);
             self.lsp_documents_changed();
             self.cancel_load(doc.id);
             self.forget_git_document(doc.id, doc.path.as_deref());
@@ -630,6 +632,7 @@ impl App {
             _ => self.editor.close(index),
         };
         if let Some(doc) = &closed {
+            self.agent_tab_closed(doc.id);
             if doc.terminal {
                 self.close_editor_terminal_session(doc.id);
             }

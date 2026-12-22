@@ -115,7 +115,8 @@ impl SettingsLayout {
                 Some(SettingsPart::FontMenu(row.setting))
             }
             SettingControl::Command
-                if row.setting.is_plugin_path() && font_menu_button(row.control).contains(x, y) =>
+                if row.setting.has_path_picker()
+                    && font_menu_button(row.control).contains(x, y) =>
             {
                 Some(SettingsPart::Browse(row.setting))
             }

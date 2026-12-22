@@ -220,13 +220,14 @@ impl Action {
             | PreviewSelected
             | FindInFolder => Group::Tree,
             ToggleSidebar
-                | ToggleRightSidebar
+            | ToggleRightSidebar
             | FocusSidebar
             | ShowFiles
             | DockAgent
             | SplitAgent
             | AgentToEditor
             | ToggleAgent
+            | AttachAgentContext
             | ShowOutline
             | IncreaseFontSize
             | DecreaseFontSize
