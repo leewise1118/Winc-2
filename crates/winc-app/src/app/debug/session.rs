@@ -119,6 +119,7 @@ impl App {
     pub(crate) fn poll_dap(&mut self) {
         self.poll_debug_process();
         self.poll_debug_launch();
+        self.poll_debug_mcp();
         self.request_redraw();
         let Some(c) = &self.debug.client else { return };
         for msg in c.drain() {
@@ -148,6 +149,10 @@ impl App {
                             }
                             if let Query::Inspect(req) = query {
                                 self.debug.inspect_error(req, &error);
+                                continue;
+                            }
+                            if let Query::McpEval(eval_id) = query {
+                                self.finish_mcp_eval(eval_id, Err(error));
                                 continue;
                             }
                             self.debug.log(format!("{command}: {error}"));
@@ -224,6 +229,7 @@ impl App {
                 }
             }
         }
+        self.check_mcp_waiters();
     }
     fn debug_event(&mut self, event: &str, body: Json) {
         let d = &mut self.debug;
@@ -288,6 +294,10 @@ impl App {
             Query::Hover(g, expr) if g == d.generation => d.hover_result(expr, body),
             Query::Inspect(req) => d.inspect_response(req, body),
             Query::Repl => d.output("result", string(&body, "result")),
+            Query::McpEval(eval_id) => {
+                let value = string(&body, "result").to_owned();
+                self.finish_mcp_eval(eval_id, Ok(format!("Result: {value}")));
+            }
             Query::Watch(g, expr) if g == d.generation => {
                 for (_, result) in d.watches.iter_mut().filter(|v| v.0 == expr) {
                     *result = Some(body.clone());

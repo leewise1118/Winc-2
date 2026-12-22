@@ -356,6 +356,7 @@ impl App {
         self.stop_debug_terminal();
         self.debug = DebugState {
             layout: std::mem::take(&mut self.debug.layout),
+            mcp: self.debug.mcp.take(),
             session_id: self.debug.session_id.wrapping_add(1),
             ..Default::default()
         };

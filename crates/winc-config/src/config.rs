@@ -124,6 +124,10 @@ pub const ENVIRONMENT_SELECT: &str = "environment";
 pub struct Config {
     /// User-only LLDB DAP adapter executable.
     pub lldb_dap_path: Option<String>,
+    /// Enable the embedded loopback DebugMCP HTTP server (`127.0.0.1`).
+    pub debug_mcp_enabled: Option<bool>,
+    /// Port for the embedded DebugMCP HTTP server (default `3001`).
+    pub debug_mcp_port: Option<u16>,
     /// Selected ACP profile name.
     pub agent_default_profile: Option<String>,
     /// ACP commands indexed by profile name.

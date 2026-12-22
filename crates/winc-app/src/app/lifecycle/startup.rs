@@ -306,6 +306,7 @@ impl App {
     /// 运行的程序）时，`⌘Q` 的拦截回调返回 `true`，允许退出；否则返回 `false` 取消本次退出，并
     /// 发送 `QuitRequested`，由事件循环询问。
     pub(super) fn install_system_hooks(&mut self) {
+        self.sync_debug_mcp();
         // 其他平台：以 AppImage 运行或由安装包安装时由应用自行更新（`updates.rs`），
         // 结果同样交给应用层。
         #[cfg(not(target_os = "macos"))]

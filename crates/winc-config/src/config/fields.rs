@@ -155,7 +155,23 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("terminal", TERMINAL),
     ("vim", VIM),
     ("git", GIT),
-    ("debug", &[string_field!("lldbDapPath", lldb_dap_path)]),
+    (
+        "debug",
+        &[
+            string_field!("lldbDapPath", lldb_dap_path),
+            bool_field!("mcpEnabled", debug_mcp_enabled),
+            Field {
+                key: "mcpPort",
+                hint: Hint::Number,
+                read: |config, value, name, problems| {
+                    config.debug_mcp_port =
+                        read_number(value, name, 1.0..=65535.0, "port", problems)
+                            .map(|p| p.round() as u16);
+                },
+                write: |config| config.debug_mcp_port.map(|p| number(f32::from(p))),
+            },
+        ],
+    ),
     ("ai", AI),
     ("agent", AGENT),
     ("network", NETWORK),

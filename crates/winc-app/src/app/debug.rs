@@ -5,6 +5,7 @@ pub(crate) mod hover;
 pub(crate) mod inspect;
 pub(crate) mod launch;
 pub(crate) mod layout;
+mod mcp;
 mod persistence;
 pub(crate) mod process;
 mod session;
@@ -101,12 +102,14 @@ pub(crate) struct DebugState {
     pending: HashMap<u32, Query>,
     generation: u64,
     restart: bool,
+    mcp: Option<mcp::McpServer>,
 }
 
 enum Query {
     Hover(u64, String),
     Inspect(inspect::Request),
     Repl,
+    McpEval(u64),
     Watch(u64, String),
     Set(u64, i64),
     Init,
