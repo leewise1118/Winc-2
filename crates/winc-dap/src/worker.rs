@@ -165,7 +165,11 @@ pub(super) fn run(
             let frame = match commands.recv_timeout(POLL) {
                 Ok(Signal::Request(seq, command, arguments)) => {
                     let timeout = match command.as_str() {
-                        "launch" | "attach" => Duration::from_secs(120),
+                        "launch"
+                        | "attach"
+                        | "setBreakpoints"
+                        | "setExceptionBreakpoints"
+                        | "configurationDone" => Duration::from_secs(120),
                         "disconnect" => {
                             disconnect = Some(now + GRACE);
                             GRACE

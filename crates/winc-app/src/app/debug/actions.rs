@@ -146,8 +146,13 @@ impl App {
                 d.field.remember();
                 d.field.set_text("");
                 if d.client.is_some() {
+                    let expr = if d.expression_mode {
+                        value.clone()
+                    } else {
+                        repl_expression(&value)
+                    };
                     d.evaluate(
-                        &value,
+                        &expr,
                         if d.expression_mode { "watch" } else { "repl" },
                         Query::Repl,
                     );
@@ -210,6 +215,23 @@ impl App {
             }
         }
         self.remember_debug();
+    }
+    pub(in crate::app) fn debug_splitter_at(&self, x: f32, y: f32) -> Option<DebugDock> {
+        if let Some((A::Splitter(dock, ..), ..)) = &self.debug.drag {
+            return Some(*dock);
+        }
+        if self.debug.menu.is_some() {
+            return None;
+        }
+        self.hits
+            .debug
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(x, y))
+            .and_then(|(_, action)| match action {
+                A::Splitter(dock, ..) => Some(*dock),
+                _ => None,
+            })
     }
     pub(crate) fn debug_drag(&mut self, release: bool) -> bool {
         let Some((action, x0, y0)) = self.debug.drag.clone() else {
@@ -645,5 +667,76 @@ impl App {
             self.debug.menu = Some(DebugMenu::new(pos, menu));
         }
         self.request_redraw();
+    }
+}
+
+/// In `lldb-dap` REPL mode, bare LLDB commands like `break lib.rs:101` or `bt`
+/// are otherwise parsed as target expressions, which can stall DIA PDB loading
+/// on large binaries. Prefix unambiguous LLDB commands with `` ` `` while
+/// leaving variable names and expressions untouched.
+fn repl_expression(input: &str) -> String {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.starts_with('`') {
+        return trimmed.to_owned();
+    }
+    let (head, rest) = match trimmed.find(char::is_whitespace) {
+        Some(i) => (&trimmed[..i], trimmed[i..].trim_start()),
+        None => (trimmed, ""),
+    };
+    let standalone = matches!(head, "bt" | "backtrace" | "disassemble" | "help");
+    let with_args = !rest.is_empty()
+        && !rest.starts_with([
+            '=', '+', '-', '*', '/', '.', '[', '(', ',', ';', '?', ':', '&', '|', '^', '<', '>', '!',
+        ])
+        && matches!(
+            head,
+            "break"
+                | "br"
+                | "breakpoint"
+                | "bt"
+                | "backtrace"
+                | "frame"
+                | "thread"
+                | "register"
+                | "target"
+                | "process"
+                | "memory"
+                | "disassemble"
+                | "dis"
+                | "image"
+                | "settings"
+                | "watchpoint"
+                | "expr"
+                | "expression"
+                | "type"
+                | "command"
+                | "script"
+                | "help"
+                | "p"
+                | "po"
+                | "print"
+        );
+    if standalone || with_args {
+        format!("`{trimmed}")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repl_expression;
+
+    #[test]
+    fn repl_prefixes_lldb_commands_without_hijacking_expressions() {
+        assert_eq!(repl_expression("break lib.rs:101"), "`break lib.rs:101");
+        assert_eq!(repl_expression("bt"), "`bt");
+        assert_eq!(repl_expression("`bt"), "`bt");
+        assert_eq!(repl_expression("frame variable"), "`frame variable");
+        assert_eq!(repl_expression("p counter"), "`p counter");
+        assert_eq!(repl_expression("counter"), "counter");
+        assert_eq!(repl_expression("frame"), "frame");
+        assert_eq!(repl_expression("p + 1"), "p + 1");
+        assert_eq!(repl_expression("p == 0"), "p == 0");
     }
 }

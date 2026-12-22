@@ -143,7 +143,13 @@ impl App {
     }
 
     pub(in crate::app) fn request_debug_hover(&mut self, at: usize) {
-        if self.debug.phase != Phase::Paused {
+        if self.debug.phase != Phase::Paused
+            || self
+                .debug
+                .pending
+                .values()
+                .any(|q| matches!(q, Query::Repl | Query::Hover(..)))
+        {
             return;
         }
         let Some(frame) = self.debug.frame else {

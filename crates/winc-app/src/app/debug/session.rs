@@ -134,6 +134,15 @@ impl App {
                     match result {
                         Ok(body) => self.debug_response(query, &command, body),
                         Err(error) => {
+                            if error.contains("timed out")
+                                && self.debug.supports("supportsCancelRequest")
+                            {
+                                self.debug.request(
+                                    "cancel",
+                                    Json::object([("requestId", number(request_seq as i64))]),
+                                    Query::Other,
+                                );
+                            }
                             if matches!(query, Query::Hover(..)) {
                                 continue;
                             }
