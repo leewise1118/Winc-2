@@ -7,6 +7,8 @@ impl Action {
     pub fn group(self) -> Group {
         use Action::*;
         match self {
+            DebugStart | DebugPause | DebugStop | DebugRestart | DebugToggleBreakpoint
+            | DebugStepOver | DebugStepIn | DebugStepOut | DebugPanel | DebugConsole => Group::Debug,
             ShowCommands
             | QuickOpen
             | GoToSymbol

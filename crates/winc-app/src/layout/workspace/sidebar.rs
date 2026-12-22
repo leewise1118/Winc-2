@@ -127,6 +127,8 @@ pub fn folded_tools(kept: usize) -> &'static [TreeTool] {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SidebarView {
     Agent,
+    /// 该侧的调试分栏。
+    Debug,
     /// 文件树。
     #[default]
     Files,
@@ -142,6 +144,7 @@ impl SidebarView {
     /// 返回悬停提示文字（含快捷键）。
     pub fn label(self) -> String {
         match self {
+            SidebarView::Debug => with_key(t!("cmd-group-debug"), Some(Action::DebugPanel)),
             SidebarView::Agent => with_key("Agent", Some(Action::ToggleAgent)),
             SidebarView::Files => with_key(t!("workspace-sidebar-files"), Some(Action::ShowFiles)),
             SidebarView::Search => {
@@ -191,11 +194,12 @@ pub(in crate::layout) fn first_button_x(icon_width: f32, left_end: f32) -> f32 {
 
 /// 本窗口侧栏的最小宽度，`left_end` 同 [`first_button_x`]。
 ///
-/// 保证放下顶栏左端的窗口按钮（含 macOS 红绿灯）、侧栏开关和三段视图切换（见 [`view_tabs`]）
+/// 保证放下顶栏左端的窗口按钮（含 macOS 红绿灯）、侧栏开关和五段视图切换（见 [`view_tabs`]）
 /// 并留出余量，同时不低于 [`MIN_PANEL_WIDTH`]。
 pub fn min_panel_width(left_end: f32) -> f32 {
     let toggle = first_button_x(icons::SIDEBAR_WIDTH, left_end) + BUTTON;
-    let track = 3.0 * SEGMENT_W + 2.0 * SEGMENT_SPACING + 4.0;
+    // 文件、搜索、Agent、Git 和调试可能同时停靠在左侧。
+    let track = 5.0 * SEGMENT_W + 4.0 * SEGMENT_SPACING + 4.0;
     let needed = toggle + SEGMENT_GAP + track + 8.0 + ISLAND_GAP / 2.0 + 3.0;
     needed.ceil().max(MIN_PANEL_WIDTH)
 }

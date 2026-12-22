@@ -22,7 +22,7 @@ const MAX_MESSAGE: u64 = 64 << 20;
 const RETAINED_BODY: usize = 64 << 10;
 
 /// 读取一帧的结果。
-pub(crate) enum Frame {
+pub enum Frame {
     /// `body` 中是一条完整的正文。
     Message,
     /// 正文超过上限，已读出并丢弃。值为声明的正文长度（字节）。
@@ -39,7 +39,7 @@ pub(crate) enum Frame {
 /// # Errors
 ///
 /// 读取失败、报头无效或帧未读完时返回错误。
-pub(crate) fn read(reader: &mut impl BufRead, body: &mut Vec<u8>) -> io::Result<Frame> {
+pub fn read(reader: &mut impl BufRead, body: &mut Vec<u8>) -> io::Result<Frame> {
     read_limited(reader, body, MAX_MESSAGE)
 }
 
@@ -119,7 +119,7 @@ fn invalid(message: &str) -> io::Error {
 /// # Errors
 ///
 /// 写入或刷新失败时返回管道错误。
-pub(crate) fn write(writer: &mut impl Write, body: &str) -> io::Result<()> {
+pub fn write(writer: &mut impl Write, body: &str) -> io::Result<()> {
     write!(writer, "Content-Length: {}\r\n\r\n", body.len())?;
     writer.write_all(body.as_bytes())?;
     writer.flush()

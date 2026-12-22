@@ -3357,6 +3357,7 @@ dependencies = [
  "winc-backend",
  "winc-config",
  "winc-core",
+ "winc-dap",
  "winc-editor",
  "winc-emoji",
  "winc-i18n",
@@ -3402,6 +3403,14 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "winc-emoji",
+]
+
+[[package]]
+name = "winc-dap"
+version = "0.0.0"
+dependencies = [
+ "winc-config",
+ "winc-lsp",
 ]
 
 [[package]]

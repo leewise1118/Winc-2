@@ -1116,6 +1116,7 @@ impl App {
         if self.git.root.is_some() {
             views.push(crate::layout::SidebarView::Commit);
         }
+        views.push(crate::layout::SidebarView::Debug);
         views
     }
 
@@ -1134,7 +1135,7 @@ impl App {
         }
         let views: Vec<_> = views
             .into_iter()
-            .filter(|&view| self.sidebar_view_on_right(view) == right)
+            .filter(|&view| self.sidebar_has_view(view, right))
             .map(|v| (v, self.view_tab_share(v)))
             .collect();
         let mut sidebar = if right { self.layout.right_sidebar } else { self.layout.sidebar };

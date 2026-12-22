@@ -159,6 +159,7 @@ impl App {
     /// 否则列出整个目录的文件。后者在编辑区有选区时用选区文字预填查询（见 [`Self::picker_seed`]）。
     /// 没有打开目录时也可以打开，输入文件的完整路径打开工作区以外的文件。
     pub(in crate::app) fn open_file_picker(&mut self, recent: bool) {
+        self.cancel_process_picker();
         self.finish_name_input();
         self.overlays.picker.places = None;
         self.overlays.picker.branch_rows = None;
@@ -197,6 +198,7 @@ impl App {
     ///
     /// 位置浮窗关闭后淡出：按关闭时的状态再绘制 100 ms（见 [`PlacesGhost`]）。
     pub(in crate::app) fn close_picker(&mut self) {
+        self.cancel_process_picker();
         let form = self.picker_chooses_form_base();
         self.drop_symbols();
         self.end_goto_preview(false);
@@ -402,6 +404,10 @@ impl App {
     /// 面板是否按输入框的前缀切换内容（文件、`>` 命令、`@` 符号、`:` 位置）：位置浮窗和分支、
     /// 位置、目录、语言、提示、Vim、远端等列表不按前缀切换。
     pub(crate) fn picker_in_text_mode(&self) -> bool {
+        self.overlays.picker.process.is_none() && self.picker_has_no_other_list()
+    }
+
+    fn picker_has_no_other_list(&self) -> bool {
         let picker = &self.overlays.picker;
         picker.places.is_none()
             && !self.picker_lists_branches()
@@ -422,6 +428,18 @@ impl App {
         self.overlays.picker.scroll = 0.0;
         self.overlays.picker.recent = 0;
         self.overlays.picker.goto = None;
+        if self.overlays.picker.process.is_some() {
+            if self.picker_has_no_other_list() {
+                self.drop_symbols();
+                let picker = &mut self.overlays.picker;
+                if let Some(list) = &picker.process {
+                    picker.hits = list.filter(picker.input.text());
+                }
+                return;
+            }
+            // 其他列表直接替换了进程选择器，丢弃尚未返回的进程快照。
+            self.cancel_process_picker();
+        }
         if self.overlays.picker.places.is_some() {
             self.places_refresh();
             return;
@@ -652,6 +670,7 @@ impl App {
             && !self.overlays.picker.folders
             && !self.overlays.picker.languages
             && !self.overlays.picker.snippets
+            && self.overlays.picker.process.is_none()
             && self.overlays.picker.python.is_none()
             && !self.overlays.picker.notices
             && self.overlays.picker.remote.is_none()
@@ -733,6 +752,10 @@ impl App {
     /// 文件列表中打开选中的文件（已有标签则切换过去，否则新开一个）；命令面板中执行选中的命令；
     /// 符号列表和位置列表中跳转到选中的位置；最近目录列表中打开选中的目录。
     pub(in crate::app) fn picker_accept(&mut self) {
+        if self.overlays.picker.process.is_some() {
+            self.process_picker_accept();
+            return;
+        }
         if self.overlays.picker.places.is_some() {
             self.places_accept();
             return;
@@ -915,6 +938,8 @@ pub(crate) fn picker_parts(app: &App, card: Rect) -> PickerParts {
 
 /// 快速打开面板与位置浮窗的状态：文件索引、查询、结果列表，以及符号、位置、分支等列表模式。
 pub struct Picker {
+    /// 调试附加选择器，持有本机进程快照和未完成的查询。
+    pub(crate) process: Option<crate::app::debug::process::ProcessList>,
     /// 工作区中各文件的路径与匹配用的索引。
     pub(crate) index: FileIndex,
     /// 快速打开面板是否打开。
@@ -999,6 +1024,7 @@ pub struct Picker {
 impl Default for Picker {
     fn default() -> Self {
         Picker {
+            process: None,
             index: FileIndex::default(),
             open: false,
             doc: None,

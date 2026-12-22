@@ -19,6 +19,7 @@ cpui-render.workspace = true
 cpui-icons.workspace = true
 winc-editor.workspace = true
 winc-lsp.workspace = true
+winc-dap.workspace = true
 winc-preview.workspace = true
 winc-typeset.workspace = true
 winc-vim.workspace = true

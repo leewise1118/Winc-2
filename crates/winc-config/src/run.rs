@@ -194,7 +194,7 @@ pub fn parse_run_configs(path: &Path, source: &str) -> (Vec<RunConfig>, Vec<Conf
     (configs, pending.finish(path, source))
 }
 
-fn required(item: &Json, key: &str, problems: &mut Problems) -> Option<String> {
+pub(crate) fn required(item: &Json, key: &str, problems: &mut Problems) -> Option<String> {
     let problems = &mut problems.key(key);
     let Some(value) = item.get(key) else {
         problems.on_key(t!("config-missing-field", key = key));
@@ -249,58 +249,61 @@ pub(crate) fn command_fields(
 ) -> Option<CommandFields> {
     let object = item.as_object()?;
     let command = required(item, "command", problems);
+    let args = string_list(item, "args", problems);
+    let env = environment(item, problems);
+    for key in object.keys().filter(|key| !fields.contains(&key.as_str())) {
+        problems.key(key).unknown(
+            key,
+            fields.iter().copied(),
+            t!("config-run-unsupported-key", key = key.as_str()),
+        );
+    }
+    Some((command?, args?, env?))
+}
+
+pub(crate) fn string_list(item: &Json, key: &str, problems: &mut Problems) -> Option<Vec<String>> {
+    let Some(value) = item.get(key) else {
+        return Some(Vec::new());
+    };
+    let problems = &mut problems.key(key);
+    let Some(values) = value.as_array() else {
+        problems.push(t!("config-not-array", name = key));
+        return None;
+    };
     let mut args = Vec::new();
-    let mut env = Vec::new();
-    let mut valid = true;
-    for (key, value) in object {
-        let problems = &mut problems.key(key);
-        match key.as_str() {
-            "command" => {}
-            "args" => {
-                let Some(values) = value.as_array() else {
-                    problems.push(t!("config-not-array", name = "args"));
-                    valid = false;
-                    continue;
-                };
-                for (index, arg) in values.iter().enumerate() {
-                    if let Some(arg) = text(arg) {
-                        args.push(arg)
-                    } else {
-                        problems
-                            .index(index)
-                            .push(t!("config-run-string", name = "args"));
-                        valid = false
-                    }
-                }
-            }
-            "env" => {
-                let Some(values) = value.as_object() else {
-                    problems.push(t!("config-not-object", name = "env"));
-                    valid = false;
-                    continue;
-                };
-                for (name, value) in values {
-                    let problems = &mut problems.key(name);
-                    if name.is_empty() || name.contains(['=', '\0']) {
-                        problems.on_key(t!("config-env-name-invalid", name = name.as_str()));
-                        valid = false;
-                    } else if let Some(value) = text(value) {
-                        env.push((name.clone(), value));
-                    } else {
-                        problems.push(t!("config-run-string", name = name.as_str()));
-                        valid = false
-                    }
-                }
-            }
-            name if fields.contains(&name) => {}
-            _ => problems.unknown(
-                key,
-                fields.iter().copied(),
-                t!("config-run-unsupported-key", key = key.as_str()),
-            ),
+    for (index, arg) in values.iter().enumerate() {
+        if let Some(arg) = text(arg) {
+            args.push(arg);
+        } else {
+            problems
+                .index(index)
+                .push(t!("config-run-string", name = key));
         }
     }
-    valid.then_some((command?, args, env))
+    (args.len() == values.len()).then_some(args)
+}
+
+pub(crate) fn environment(item: &Json, problems: &mut Problems) -> Option<Vec<(String, String)>> {
+    let Some(value) = item.get("env") else {
+        return Some(Vec::new());
+    };
+    let problems = &mut problems.key("env");
+    let Some(values) = value.as_object() else {
+        problems.push(t!("config-not-object", name = "env"));
+        return None;
+    };
+    let mut env = Vec::new();
+    for (name, value) in values {
+        let problems = &mut problems.key(name);
+        if name.is_empty() || name.contains(['=', '\0']) {
+            problems.on_key(t!("config-env-name-invalid", name = name.as_str()));
+        } else if let Some(value) = text(value) {
+            env.push((name.clone(), value));
+        } else {
+            problems.push(t!("config-run-string", name = name.as_str()));
+        }
+    }
+    (env.len() == values.len()).then_some(env)
 }
 
 /// 返回字符串的内容；不是字符串或含 NUL（无法传给操作系统）时返回 `None`。

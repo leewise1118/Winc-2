@@ -105,12 +105,13 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         }
     }
     // 鼠标在行号栏上时，所有可折叠的行都绘制箭头（已折叠的行始终绘制）；隐藏行号时不画箭头。
-    let foldable: Vec<usize> = if line_numbers && app.pointer.hover == Hover::Gutter {
-        let tab_width = doc.tab_width(app.editor.tab_width);
-        doc.block_starts(segments.iter().flat_map(|r| r.clone()), tab_width)
-    } else {
-        Vec::new()
-    };
+    let foldable: Vec<usize> =
+        if line_numbers && matches!(app.pointer.hover, Hover::Gutter | Hover::Breakpoint(_)) {
+            let tab_width = doc.tab_width(app.editor.tab_width);
+            doc.block_starts(segments.iter().flat_map(|r| r.clone()), tab_width)
+        } else {
+            Vec::new()
+        };
     let brace = matching_brace(app, index);
 
     // 文件中的合并冲突标记行。
@@ -278,6 +279,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         screen.draw_open_hunk(frame);
         screen.draw_diagnostic_tints(frame);
         screen.draw_current_lines(frame);
+        screen.draw_debug_frame_line(frame);
         screen.draw_selections(frame);
         screen.draw_rulers(frame);
 
@@ -771,6 +773,35 @@ impl Screen<'_> {
             let x = (self.origin_x + column as f32 * self.cell).round();
             let line = Rect::new(x, self.text_rect.y, 1.0, self.text_rect.h);
             frame.rect_clipped(line, 0.0, color, self.text_rect);
+        }
+    }
+
+    fn debug_frame(&self) -> Option<(usize, bool)> {
+        let (path, line, top) = self.app.debug.execution.as_ref()?;
+        (self.doc.path.as_ref() == Some(path)).then_some((*line, *top))
+    }
+
+    fn draw_debug_frame_line(&self, frame: &mut Frame<'_>) {
+        let Some((line, top)) = self.debug_frame() else {
+            return;
+        };
+        if !self.shown(line) {
+            return;
+        }
+        let p = &*self.app.palette;
+        let color = if top {
+            p.debug_frame_bg
+        } else {
+            p.debug_frame_secondary_bg
+        };
+        // 先在 f64 中裁切长行，避免远在屏幕上方的首段抵消末段的高度。
+        let start = self.line_y(line);
+        let end = start + self.doc.rows_of(line) as f64 * f64::from(self.lh);
+        let y = start.max(f64::from(self.text_rect.y)) as f32;
+        let bottom = end.min(f64::from(self.text_rect.bottom())) as f32;
+        if bottom > y {
+            let band = Rect::new(self.editor.x, y, self.editor.w, bottom - y);
+            frame.rect_clipped(band, 0.0, color, self.editor);
         }
     }
 

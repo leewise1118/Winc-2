@@ -222,6 +222,12 @@ impl App {
             || self.pointer.hover == Hover::GitPanel(crate::app::git::panel::PanelHit::Divider)
         {
             CursorIcon::RowResize
+        } else if let Some(dock) = self.debug_splitter_at(x, y) {
+            if dock == crate::app::debug::layout::DebugDock::BottomPanel {
+                CursorIcon::ColResize
+            } else {
+                CursorIcon::RowResize
+            }
         } else if let (Drag::TerminalDivider { dock, .. }, _) | (_, Hover::TerminalDivider(dock)) =
             (&self.pointer.drag, &self.pointer.hover)
         {

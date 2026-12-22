@@ -155,6 +155,24 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("terminal", TERMINAL),
     ("vim", VIM),
     ("git", GIT),
+    (
+        "debug",
+        &[
+            string_field!("lldbDapPath", lldb_dap_path),
+            string_field!("codelldbPath", codelldb_path),
+            bool_field!("mcpEnabled", debug_mcp_enabled),
+            Field {
+                key: "mcpPort",
+                hint: Hint::Number,
+                read: |config, value, name, problems| {
+                    config.debug_mcp_port =
+                        read_number(value, name, 1.0..=65535.0, "port", problems)
+                            .map(|p| p.round() as u16);
+                },
+                write: |config| config.debug_mcp_port.map(|p| number(f32::from(p))),
+            },
+        ],
+    ),
     ("ai", AI),
     ("agent", AGENT),
     ("network", NETWORK),
@@ -175,7 +193,7 @@ pub(super) const PROJECT_SECTIONS: &[(&str, &[Field])] = &[
 ];
 
 pub(super) fn user_only(key: &str) -> bool {
-    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands")
+    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands" | "debug")
 }
 
 /// 顶层的单值设置，写在各节之后。

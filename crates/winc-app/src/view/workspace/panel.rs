@@ -72,7 +72,8 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>, right: bool) {
 
     for &(rect, view) in &tabs {
         let on = app.sidebar_active_view(right) == Some(view);
-        let hovered = app.pointer.hover == Hover::ViewTab(view);
+        let hovered = app.pointer.hover == Hover::ViewTab(view)
+            && rect.contains(app.mouse().0, app.mouse().1);
         // 图标外圈（改动小圆点的隔圈）用这一段的底色。
         let base = if on {
             raised
@@ -98,10 +99,15 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>, right: bool) {
         match view {
             SidebarView::Files => icons::files(frame, center(rect), scale, color, clip),
             SidebarView::Search => icons::search(frame, center(rect), scale, color, clip),
+            SidebarView::Debug => icons::menu(
+                frame, icons::LineIcon::Own(icons::OwnIcon::Debug), center(rect), color, clip,
+            ),
             SidebarView::Agent => icons::sparkle(frame, center(rect), color, clip),
             SidebarView::Commit => icons::git(frame, center(rect), scale, color, clip),
         }
-        if view == SidebarView::Commit && share >= 1.0 && app.commit_count_text().is_some() {
+        let debugging = view == SidebarView::Debug
+            && app.debug.phase != crate::app::debug::Phase::Idle;
+        if debugging || (view == SidebarView::Commit && share >= 1.0 && app.commit_count_text().is_some()) {
             draw_change_dot(frame, p, rect, base, clip);
         }
     }
@@ -1338,7 +1344,8 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         }
         Hover::TabList => Some((app.tabs.list?, t!("workspace-tip-all-tabs").to_owned())),
         Hover::ViewTab(view) => {
-            let rect = app.sidebar_tabs().into_iter().find(|(_, v)| *v == view)?.0;
+            let rect = app.sidebar_tabs().into_iter()
+                .find(|(r, v)| *v == view && r.contains(app.mouse().0, app.mouse().1))?.0;
             let label = match (view, app.commit_count_text()) {
                 (SidebarView::Commit, Some(count)) => {
                     let name = t!("workspace-tip-commit-changes", count = count);

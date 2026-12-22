@@ -160,6 +160,16 @@ use When::*;
 /// 预览的显示方式在 Windows、Linux 上用 `Shift+Alt`：Windows 把 `AltGr` 当作 `Ctrl+Alt`，
 /// 不少键盘布局用 `AltGr` 加数字输入 `~`、`^` 等字符。
 pub(super) const COMMON: &[PresetRow] = &[
+    row(DebugStart, Global, &["f5"], &["f5"]),
+    row(DebugPause, Debugging, &["f6"], &["f6"]),
+    row(DebugStop, Debugging, &["shift+f5"], &["shift+f5"]),
+    row(DebugRestart, Debugging, &["cmd+shift+f5"], &["ctrl+shift+f5"]),
+    row(DebugToggleBreakpoint, Editor, &["f9"], &["f9"]),
+    row(DebugStepOver, Debugging, &["f10"], &["f10"]),
+    row(DebugStepIn, Debugging, &["f11"], &["f11"]),
+    row(DebugStepOut, Debugging, &["shift+f11"], &["shift+f11"]),
+    row(DebugPanel, Global, &["cmd+shift+d"], &["ctrl+shift+d"]),
+    row(DebugConsole, Global, &["cmd+alt+y"], &["ctrl+alt+y"]),
     row(ToggleAgent, Everywhere, &["alt+cmd+a"], &["ctrl+alt+a"]),
     row(
         AttachAgentContext,

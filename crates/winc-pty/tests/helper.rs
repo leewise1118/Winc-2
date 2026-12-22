@@ -18,6 +18,8 @@ fn the_replay_comes_first_and_the_recent_output_is_recorded() {
     let file = dir.join("1");
     let mut c = Client::start();
     c.send(ToHelper::Spawn {
+        suspended: false,
+        overrides: vec![],
         tab: 1,
         program: Some(b"/bin/sh".to_vec()),
         args: vec![b"-c".to_vec(), b"echo output".to_vec()],

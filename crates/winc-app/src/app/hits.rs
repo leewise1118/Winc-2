@@ -80,6 +80,7 @@ pub(crate) type MarkdownLinkHit = (
 /// 本帧绘制时记录的可点击范围与位置。
 #[derive(Default)]
 pub struct Hits {
+    pub(crate) debug:Vec<(Rect,crate::app::debug::Action)>,
     /// 可见诊断的命中范围。提示内容在悬停时按位置从文档中读取。
     pub(crate) lsp_diagnostics: Vec<DiagnosticHit>,
     /// 可见内联提示各部分的命中范围。
@@ -278,6 +279,7 @@ impl Hits {
             merge,
             merge_card,
             terminal,
+            debug,
             terminal_groups,
             combined,
             changes,
@@ -358,6 +360,7 @@ impl Hits {
         merge.clear();
         *merge_card = None;
         terminal.clear();
+        debug.clear();
         terminal_groups.clear();
         combined.clear();
         changes.clear();

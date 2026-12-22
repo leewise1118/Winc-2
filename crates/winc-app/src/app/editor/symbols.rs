@@ -43,6 +43,7 @@ impl App {
             self.flash(t!("editor-no-open-file"));
             return;
         }
+        self.cancel_process_picker();
         self.finish_name_input();
         self.overlays.picker.places = None;
         self.overlays.picker.branch_rows = None;

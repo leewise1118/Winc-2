@@ -572,6 +572,7 @@ pub struct Document {
     pub(crate) folds: Folds,
     /// 书签，按行号从小到大排列；文本变化时随之移动。
     pub(crate) bookmarks: Bookmarks,
+    pub(crate) breakpoints: crate::Breakpoints,
     /// 模态编辑层的标记与修改列表；文本变化时随之移动。
     pub(crate) marks: Marks,
     /// 其他窗格里这个文档的视图状态；文本变化时随之移动。
@@ -714,6 +715,7 @@ impl Document {
             grown: Vec::new(),
             folds: Folds::default(),
             bookmarks: Bookmarks::default(),
+            breakpoints: crate::Breakpoints::default(),
             marks: Marks::default(),
             parked: Parked::default(),
             align_columns: true,
@@ -1284,6 +1286,7 @@ impl Document {
             text: &mut self.text,
             folds: &mut self.folds,
             bookmarks: &mut self.bookmarks,
+            breakpoints: &mut self.breakpoints,
             whole: &mut self.whole,
             marks: &mut self.marks,
             parked: &mut self.parked,

@@ -27,6 +27,7 @@ use crate::theme::*;
 
 mod alert;
 mod controls;
+pub(crate) mod debug;
 mod dialog;
 mod diff;
 mod editor;
@@ -252,6 +253,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     draw_status(app, frame);
     draw_island_corners(app, frame, !covered && !git_full, !git_full);
     draw_file_drop(app, frame);
+    debug::popup(app,frame);
     draw_tree_overflow_closing(app, frame);
     draw_tree_overflow(app, frame);
     git::commit::draw_commit_overflow_closing(app, frame);

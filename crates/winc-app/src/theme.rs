@@ -121,6 +121,16 @@ pub struct Palette {
     pub gutter_text_current: Color,
     /// 光标所在行的底色。
     pub current_line: Color,
+    /// 启用的调试断点。
+    pub debug_breakpoint: Color,
+    /// 已禁用的断点。
+    pub debug_breakpoint_disabled: Color,
+    /// 当前执行行。
+    pub debug_frame_bg: Color,
+    /// 选中的非顶部栈帧。
+    pub debug_frame_secondary_bg: Color,
+    /// 当前栈帧的箭头。
+    pub debug_frame_arrow: Color,
     /// 选区中文字的底色。
     pub selection: Color,
     /// 编辑区没有键盘焦点时选区的底色。
@@ -453,6 +463,11 @@ impl Palette {
             gutter_text: t.gutter[0],
             gutter_text_current: t.gutter[1],
             current_line: ink.alpha(if dark { 0.03 } else { 0.025 }),
+            debug_breakpoint: t.error,
+            debug_breakpoint_disabled: t.text_dim,
+            debug_frame_bg: t.warning.alpha(if dark { 0.22 } else { 0.17 }),
+            debug_frame_secondary_bg: t.accent.alpha(if dark { 0.19 } else { 0.12 }),
+            debug_frame_arrow: t.warning,
             selection: t.selection,
             selection_inactive: mix(
                 t.selection,

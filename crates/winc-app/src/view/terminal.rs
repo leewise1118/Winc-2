@@ -159,6 +159,16 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
                 app.note_terminal_tabs();
                 let card = app.terminal_dock_card(app.terminal.group_dock(at));
                 draw_header(app, frame, card);
+                if app.shown_aux_tab_in(app.terminal.group_dock(at))
+                    == Some(crate::app::AuxTab::Debug)
+                {
+                    let h = header_height(card);
+                    super::debug::bottom(
+                        app,
+                        frame,
+                        Rect::new(card.x, card.y + h, card.w, (card.h - h).max(0.0)),
+                    );
+                }
             } else {
                 draw_group(app, frame, cards[at]);
             }
@@ -1365,4 +1375,84 @@ fn draw_find(app: &mut App, frame: &mut Frame<'_>) {
         ]);
     let hits: Vec<_> = hits.collect();
     app.hits.terminal.splice(0..0, hits);
+}
+
+/// 调试终端复用普通终端的单元格、光标与输入法绘制，尺寸来自停靠子视图。
+pub(in crate::view) fn draw_debug_terminal(app: &mut App, frame: &mut Frame<'_>, rect: Rect) {
+    let view = rect.inset(6.0, 3.0);
+    let (cell, lh) = (app.metrics.terminal_cell, app.fonts.terminal_line_height);
+    if view.w < cell * 2.0 || view.h < lh || cell <= 0.0 || lh <= 0.0 {
+        return;
+    }
+    let scale = frame.scale();
+    let cols = (view.w / cell).floor().clamp(2.0, 1000.0) as u16;
+    let rows = (view.h / lh).floor().clamp(1.0, 1000.0) as u16;
+    app.terminal.debug_resize(winc_pty::protocol::Size {
+        cols,
+        rows,
+        width: (f32::from(cols) * cell * scale) as u16,
+        height: (f32::from(rows) * lh * scale) as u16,
+    });
+    let Some(tab) = app.terminal.debug_tab() else {
+        return;
+    };
+    let colors = Colors {
+        p: &app.palette,
+        reverse: tab.modes.has(Modes::REVERSE),
+        min: app.terminal_contrast(),
+        bright: app.config.terminal_bold_is_bright == Some(true),
+    };
+    frame.rect(view, colors.default_bg());
+    let (ascent, descent) = (app.metrics.terminal.ascent, app.metrics.terminal.descent);
+    for (i, line) in tab.rows.iter().take(usize::from(rows)).enumerate() {
+        let row = Rect::new(view.x, view.y + i as f32 * lh, view.w, lh);
+        draw_line(
+            app,
+            frame,
+            &colors,
+            line,
+            row,
+            baseline_in(row, ascent, descent),
+            &[],
+            view,
+        );
+    }
+    if tab.ended.is_some() {
+        return;
+    }
+    let cursor = tab.cursor;
+    let Some(line) = tab.rows.get(usize::from(cursor.row)) else {
+        return;
+    };
+    let x = view.x + f32::from(cursor.col) * cell;
+    let y = view.y + f32::from(cursor.row) * lh;
+    let at = Rect::new(
+        x,
+        y,
+        cell * width_at(line, usize::from(cursor.col)) as f32,
+        lh,
+    );
+    let focused = app.terminal.debug_focused && app.focus == Focus::Terminal;
+    let preedit = if focused {
+        app.preedit_at(Focus::Terminal)
+    } else {
+        ""
+    };
+    let start = preedit_x(x, preedit, cell, view.right());
+    let mut anchor = start;
+    if !preedit.is_empty() {
+        anchor = draw_preedit(
+            app,
+            frame,
+            (start, y),
+            baseline_in(at, ascent, descent),
+            view,
+        )
+        .unwrap_or(start);
+    } else if cursor.visible {
+        draw_cursor(app, frame, &colors, tab, at, focused, view);
+    }
+    if focused {
+        app.ime.cursor = Some(Rect::new(anchor.max(view.x), y, cell, lh));
+    }
 }

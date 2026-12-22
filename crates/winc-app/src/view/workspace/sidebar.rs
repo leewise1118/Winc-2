@@ -32,7 +32,8 @@ use crate::theme::SCROLLBAR_HIT;
 pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
     for right_side in [false, true] {
         let Some(view) = app.sidebar_active_view(right_side) else { continue };
-        if !app.sidebar_view_shown(view) { continue; }
+        let side = if right_side { app.layout.right_sidebar } else { app.layout.sidebar };
+        if side.w <= 0.0 { continue; }
         panel::draw_view_tabs(app, frame, right_side);
         match view {
             SidebarView::Search => {
@@ -47,6 +48,7 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
                     app.ime.cursor = Some(caret);
                 }
             }
+            SidebarView::Debug => draw_debug_sidebar(app, frame, side, right_side),
             SidebarView::Agent => draw_agent(app, frame, false),
             SidebarView::Commit => draw_commit_view(app, frame),
             SidebarView::Files => {
@@ -56,6 +58,34 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
             }
         }
     }
+}
+
+/// 调试子视图可同时停靠在两侧，按正在绘制的侧栏布置项目按钮和布局菜单。
+fn draw_debug_sidebar(app: &mut App, frame: &mut Frame<'_>, side: Rect, right_side: bool) {
+    use crate::app::debug::{Action, layout::DebugDock};
+
+    let header = Rect::new(side.x, TOP_BAR_END, side.w, app.layout.sidebar_header.h);
+    let more = Rect::new(
+        header.right() - 8.0 - BUTTON_SMALL,
+        header.y + (header.h - BUTTON_SMALL) / 2.0,
+        BUTTON_SMALL,
+        BUTTON_SMALL,
+    );
+    let bar = ContextBar::for_side(app, frame, right_side);
+    draw_context_bar(app, frame, &bar, more.x - 4.0);
+    let hit = more.intersect(side);
+    if hit.w > 0.0 && hit.h > 0.0 {
+        let hovered = hit.contains(app.mouse().0, app.mouse().1);
+        let p = &app.palette;
+        draw_button(frame, p, more, side, hovered, false);
+        icons::more(frame, center(more), if hovered { p.text } else { p.text_muted }, side);
+        app.hits.debug.push((hit, Action::LayoutMenu));
+    }
+    let top = header.bottom();
+    frame.rect_clipped(Rect::new(side.x, top, side.w, 1.0), 0.0, app.palette.separator, side);
+    let body = Rect::new(side.x, top + 1.0, side.w, (side.bottom() - top - 1.0).max(0.0));
+    let dock = if right_side { DebugDock::RightSidebar } else { DebugDock::LeftSidebar };
+    crate::view::debug::dock(app, frame, body, dock);
 }
 
 /// 绘制提交视图：标题行左边是上下文栏，右端是工具按钮，下面是工作区的改动。
@@ -117,7 +147,8 @@ const UNSAVED_GAP: f32 = 6.0;
 /// 项目按钮三个视图（文件、搜索、提交）都一样，切换视图时不动：首字母徽章、项目名和下拉箭头，
 /// 点击弹项目菜单（最近的目录、打开目录、关闭目录）。
 pub(in crate::view) struct ContextBar {
-    view: SidebarView,
+    right_side: bool,
+    sidebar: Rect,
     /// 项目名；没有打开目录时是「未打开目录」。
     project: String,
     /// 打开了目录（可以绘制徽章，名称用正文色）。
@@ -133,6 +164,11 @@ pub(in crate::view) struct ContextBar {
 impl ContextBar {
     /// 读出当前的项目名，并量出完整显示时的文字宽度。
     pub(in crate::view) fn new(app: &App, frame: &mut Frame<'_>, view: SidebarView) -> Self {
+        Self::for_side(app, frame, app.sidebar_view_on_right(view))
+    }
+
+    fn for_side(app: &App, frame: &mut Frame<'_>, right_side: bool) -> Self {
+        let sidebar = if right_side { app.layout.right_sidebar } else { app.layout.sidebar };
         let opened = app.editor.workspace.is_some();
         let project = app
             .project_name()
@@ -146,8 +182,9 @@ impl ContextBar {
         ContextBar {
             project,
             opened,
-            left: app.sidebar_view_rect(view).x + 8.0,
-            view,
+            left: sidebar.x + 8.0,
+            right_side,
+            sidebar,
             project_w,
             unsaved,
         }
@@ -176,9 +213,11 @@ impl ContextBar {
 /// （`project_hit`）。
 pub(super) fn draw_context_bar(app: &mut App, frame: &mut Frame<'_>, bar: &ContextBar, right: f32) {
     let p = &*app.palette;
-    let sidebar = app.sidebar_view_rect(bar.view);
+    let sidebar = bar.sidebar;
     let header = Rect::new(sidebar.x, TOP_BAR_END, sidebar.w, app.layout.sidebar_header.h);
-    let clip = header.intersect(sidebar);
+    let clip = header.intersect(sidebar).intersect(Rect::new(
+        header.x, header.y, (right - header.x).max(0.0), header.h,
+    ));
     let room = (right - 4.0 - bar.left).max(0.0);
     // 留 0.5 的余量：刚好放得下时，浮点运算的误差不应该让名字被截短。
     let fits = bar.project_full() <= room + 0.5;
@@ -224,7 +263,7 @@ pub(super) fn draw_context_bar(app: &mut App, frame: &mut Frame<'_>, bar: &Conte
     }
     let arrow = (x + 9.0, icon_center_y(app, header, app.fonts.ui));
     icons::chevron(frame, arrow, 6.5, Direction::Down, p.text_muted, clip);
-    app.hits.sidebar_projects[usize::from(app.sidebar_view_on_right(bar.view))] = hit.intersect(clip);
+    app.hits.sidebar_projects[usize::from(bar.right_side)] = hit.intersect(clip);
 }
 
 /// 绘制项目名前面的徽章：圆角方块内是 [`crate::theme::ProjectBadge::initials`]；窗口中有附加的

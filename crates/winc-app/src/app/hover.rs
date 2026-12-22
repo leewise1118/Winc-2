@@ -126,6 +126,8 @@ pub enum Hover {
     Sticky(usize),
     /// 编辑区行号栏：显示可折叠行的箭头。
     Gutter,
+    /// 行号左侧断点槽中的预演行。
+    Breakpoint(usize),
     /// 已折叠行末尾的 `⋯`，参数是行号（从 0 起）。
     Folded(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数是请求行的行号（从 0 起）。

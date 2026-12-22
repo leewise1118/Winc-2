@@ -36,7 +36,13 @@ fn skip_under_wine() -> bool {
 ///
 /// [`Client::spawn`] 只给最小的环境：`PATH` 查不到系统程序，`ping`、PowerShell 也无法初始化。
 fn spawn_with_full_env(c: &mut Client, program: &str, args: &[&str]) {
+    spawn_with_mode(c, program, args, false);
+}
+
+fn spawn_with_mode(c: &mut Client, program: &str, args: &[&str], suspended: bool) {
     c.send(ToHelper::Spawn {
+        suspended,
+        overrides: vec![],
         tab: 1,
         program: Some(program.into()),
         args: args.iter().map(|arg| arg.as_bytes().to_vec()).collect(),
@@ -194,4 +200,60 @@ fn closing_a_tab_keeps_programs_that_left_the_console() {
     assert!(!started.is_empty() && !attached_started.is_empty());
     assert_eq!(left, started);
     assert!(still.is_empty());
+}
+
+/// The DAP client needs the PID before it can respond to runInTerminal.
+#[test]
+fn debug_pty_reports_child_pid_then_accepts_input() {
+    check_debug_input(false);
+}
+
+#[test]
+fn debug_pty_holds_the_child_until_resume() {
+    check_debug_input(true);
+}
+
+fn check_debug_input(suspended: bool) {
+    if skip_under_wine() {
+        return;
+    }
+    let mut c = Client::start();
+    spawn_with_mode(
+        &mut c,
+        &cmd(),
+        &[
+            "/D",
+            "/V:ON",
+            "/C",
+            "set /p value=prompt:& echo read-!value!",
+        ],
+        suspended,
+    );
+    let msg = c.until(|_, msg| matches!(msg, FromHelper::Spawned { tab: 1, .. }));
+    let FromHelper::Spawned { pid, .. } = msg else {
+        unreachable!()
+    };
+    assert_ne!(pid, 0);
+    assert_ne!(pid, c.child.id());
+    if suspended {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while let Some(message) = c.recv_within(deadline.saturating_duration_since(Instant::now()))
+        {
+            match message {
+                FromHelper::Frame { tab, frame } => c.apply(tab, &frame),
+                FromHelper::Exited { .. } | FromHelper::Failed { .. } => panic!("{message:?}"),
+                _ => {}
+            }
+            assert!(!c.text().contains("prompt:"));
+        }
+        c.send(ToHelper::Resume { tab: 1 });
+        c.send(ToHelper::Resume { tab: 1 });
+    }
+    c.until_text("prompt:");
+    c.send(ToHelper::Input {
+        tab: 1,
+        bytes: b"hello\r".to_vec(),
+        rest: 0,
+    });
+    assert_eq!(c.until_exit_showing(|s| s.contains("read-hello")), 0);
 }

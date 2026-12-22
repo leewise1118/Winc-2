@@ -15,6 +15,11 @@ fn several_windows_keep_each_others_changes() {
         s.set_session(Session {
             folder: x.to_path_buf(),
             bookmarks: vec![(x.join("a.rs"), vec![3])],
+            breakpoints: vec![(
+                x.join("b.rs"),
+                vec![Json::object([("line", Json::Number(4.))])],
+            )],
+            debug_layout: Some(Json::object([("left", Json::Array(vec![]))])),
             ..Session::default()
         });
     });
@@ -28,7 +33,14 @@ fn several_windows_keep_each_others_changes() {
     // 每次写入前重新读取，因此两次修改都保留在文件中。
     let state = State::load_from(&path);
     assert_eq!(state.recent, [y, x]);
-    assert_eq!(state.session_for(x).unwrap().bookmarks.len(), 1);
+    let session = state.session_for(x).unwrap();
+    assert_eq!(session.bookmarks.len(), 1);
+    assert_eq!(session.breakpoints[0].0, x.join("b.rs"));
+    assert_eq!(
+        session.breakpoints[0].1[0].get("line"),
+        Some(&Json::Number(4.))
+    );
+    assert!(session.debug_layout.as_ref().unwrap().get("left").is_some());
     assert_eq!(state.last.as_deref(), Some(y));
     let _ = std::fs::remove_dir_all(&dir);
 }

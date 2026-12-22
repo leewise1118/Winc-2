@@ -24,6 +24,99 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         .tooltip
         .since
         .is_some_and(|since| since.elapsed() >= delay);
+    if rested
+        && app.debug.menu.is_none()
+        && let Some((r, action)) = app
+            .hits
+            .debug
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(app.mouse().0, app.mouse().1))
+    {
+        use crate::app::debug::Action as A;
+        let label = match action {
+            A::Cmd("start") => Some((
+                t!("cmd-debug-start"),
+                Some(crate::keymap::Action::DebugStart),
+            )),
+            A::Cmd("pause") => Some((
+                t!("cmd-debug-pause"),
+                Some(crate::keymap::Action::DebugPause),
+            )),
+            A::Cmd("next") => Some((
+                t!("cmd-debug-step-over"),
+                Some(crate::keymap::Action::DebugStepOver),
+            )),
+            A::Cmd("stepIn") => Some((
+                t!("cmd-debug-step-in"),
+                Some(crate::keymap::Action::DebugStepIn),
+            )),
+            A::Cmd("stepOut") => Some((
+                t!("cmd-debug-step-out"),
+                Some(crate::keymap::Action::DebugStepOut),
+            )),
+            A::Cmd("restart") => Some((
+                t!("cmd-debug-restart"),
+                Some(crate::keymap::Action::DebugRestart),
+            )),
+            A::Cmd("stop") => Some((t!("cmd-debug-stop"), Some(crate::keymap::Action::DebugStop))),
+            A::Cmd("config") => Some((t!("debug-config"), None)),
+            A::LayoutMenu => Some((t!("debug-layout"), None)),
+            A::Close => Some((t!("debug-close"), None)),
+            A::Configs => Some((t!("debug-select"), None)),
+            _ => None,
+        };
+        if let Some((name, key)) = label {
+            draw_instant_tip(app, frame, *r, &crate::layout::with_key(name, key));
+            return;
+        }
+    }
+    if let Some((at, rows)) = app.debug_hover_rows()
+        && let Some(anchor) = language_anchor(app, at)
+    {
+        let lines: Vec<_> = rows
+            .iter()
+            .map(|(s, _)| HoverLine::text(s.clone()))
+            .collect();
+        if let Some((rect, hit)) =
+            draw_language_tip(app, frame, anchor, (&lines, None), TipCard::Hover)
+        {
+            app.hits.lsp_card = Some(rect);
+            let scroll = app
+                .lsp_tip_scroll(hit.card, hit.stamp)
+                .min(hit.max_scroll());
+            // 使用卡片的真实折行和滚动位置，让每一段都指向同一变量。
+            {
+                let layout = app.lsp_tip_layout().borrow();
+                let mut expand = Vec::new();
+                for (i, row) in layout.rows.iter().enumerate() {
+                    let TipRow::Text { line, .. } = row else {
+                        continue;
+                    };
+                    let reference = rows[*line].1;
+                    if reference <= 0 {
+                        continue;
+                    }
+                    let top = layout.tops[i];
+                    let bottom = layout.tops.get(i + 1).copied().unwrap_or(layout.height);
+                    let area = Rect::new(
+                        hit.view.x,
+                        hit.view.y + top - scroll,
+                        hit.view.w,
+                        bottom - top,
+                    )
+                    .intersect(hit.view);
+                    if area.h > 0.0 {
+                        expand.push((area, crate::app::debug::Action::Expand(reference)));
+                    }
+                }
+                drop(layout);
+                app.hits.debug.extend(expand);
+            }
+            finish_tip(app, frame, hit, ScrollArea::LspTip);
+            return;
+        }
+    }
     let mut language = None;
     if !matches!(app.pointer.hover, Hover::LspDiagnostic(_)) {
         app.lsp_note_pointer_card(None);

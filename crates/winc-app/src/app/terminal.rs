@@ -9,6 +9,7 @@
 mod area;
 mod blocks;
 mod cursor;
+mod debug;
 mod docks;
 mod editor;
 mod find;
@@ -196,6 +197,9 @@ struct HeldInput {
 /// 终端面板的状态。
 #[derive(Default)]
 pub(crate) struct TerminalPanel {
+    debug_pty: Option<debug::DebugPty>,
+    pub(crate) debug_focused: bool,
+    debug_drawn: bool,
     /// 默认位置的停靠面板状态。
     pub primary: DockState,
     /// 默认位置另一侧的停靠面板状态。
@@ -356,6 +360,7 @@ impl TerminalPanel {
                 event: Event::Link(..) | Event::Graphics(..),
             } => shows(*tab),
             FromHelper::Event { .. }
+            | FromHelper::Spawned { .. }
             | FromHelper::Process { .. }
             | FromHelper::Exited { .. }
             | FromHelper::Disconnected { .. } => false,
@@ -659,6 +664,7 @@ impl App {
     /// 调用方须先确认运行中的程序（[`Self::confirm_terminal_quit`]），并把标签记入原目录的
     /// 现场。
     pub(super) fn close_all_terminal_tabs(&mut self) {
+        self.stop_debug_terminal();
         let t = &mut self.terminal;
         let documents: Vec<_> = t.groups.iter().filter_map(|group| group.editor).collect();
         let all: Vec<(u16, bool)> = (t.all_tabs().flat_map(TermTab::panes))
@@ -1158,7 +1164,11 @@ impl App {
 
     /// 画完一帧以后：给正在看的标签（拆分出的终端也在眼前）额度，焦点变了时告诉终端里的程序。
     pub(super) fn after_terminal_frame(&mut self) {
+        if !std::mem::take(&mut self.terminal.debug_drawn) && self.terminal.debug_focused {
+            self.set_focus(Focus::Editor);
+        }
         let focused = self.focus == Focus::Terminal
+            && !self.terminal.debug_focused
             && self.window.focused
             && self.terminal.group_shown(self.terminal.group_at);
         let t = &mut self.terminal;

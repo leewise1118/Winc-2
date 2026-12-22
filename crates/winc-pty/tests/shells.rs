@@ -330,6 +330,8 @@ fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
         let start = |command: String| {
             let mut client = Client::start();
             client.send(ToHelper::Spawn {
+                suspended: false,
+                overrides: vec![],
                 tab: 1,
                 program: Some(ssh.as_os_str().as_bytes().to_vec()),
                 args: vec![command.into_bytes()],

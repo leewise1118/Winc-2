@@ -35,7 +35,8 @@ impl App {
     ///
     /// 只读当前标签的快照，不查询前台进程或访问磁盘。
     pub(in crate::app) fn terminal_at_prompt(&self) -> bool {
-        self.config.terminal_shell_integration != Some(false)
+        !self.terminal.debug_focused
+            && self.config.terminal_shell_integration != Some(false)
             && self.terminal.tab().is_some_and(|tab| {
                 tab.ended.is_none()
                     && tab.run.is_none()
@@ -132,7 +133,9 @@ impl App {
 
     /// 当前标签是否有选区。
     fn terminal_selected(&self) -> bool {
-        (self.terminal.tab()).is_some_and(|tab| tab.selection_range().is_some())
+        self.terminal
+            .input_tab()
+            .is_some_and(|tab| tab.selection_range().is_some())
     }
 
     /// 执行终端中按键 `stroke` 对应的命令 `actions`，返回是否已处理；单按 Ctrl 的复制键复制
@@ -152,7 +155,7 @@ impl App {
     /// 当前标签是否处于备用屏；备用屏没有回滚缓冲，屏幕内容由程序管理。
     fn terminal_alternate_screen(&self) -> bool {
         self.terminal
-            .tab()
+            .input_tab()
             .is_some_and(|tab| tab.modes.has(Modes::ALT_SCREEN))
     }
 

@@ -379,7 +379,9 @@ impl App {
                 Hover::LspDiagnostic(index)
             }
             Target::CombinedBody => Hover::None,
-            Target::Gutter => Hover::Gutter,
+            Target::Gutter => self
+                .breakpoint_at(x, y)
+                .map_or(Hover::Gutter, Hover::Breakpoint),
             Target::TerminalDivider(dock) => Hover::TerminalDivider(dock),
             Target::GitPanel(hit) => Hover::GitPanel(hit),
             Target::OutlineDivider => Hover::OutlineDivider,

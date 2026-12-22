@@ -150,6 +150,7 @@ impl App {
         }
         self.end_pane_hold_of(button);
         let pressed_tab = self.pointer.pressed_tab.take();
+        if !self.covered_by_overlay(self.pointer.mouse.0,self.pointer.mouse.1) && matches!(button,MouseButton::Left|MouseButton::Right) && self.debug_click(button==MouseButton::Right){return;}
         let (x, y) = self.pointer.mouse;
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
         // 编辑会被拒绝。
@@ -793,6 +794,9 @@ impl App {
                 self.click_change_mark(x, y);
             }
             // 行号栏：点折叠箭头折叠或展开，点行号选中整行（由编辑区处理）。
+            Target::Gutter if let Some(line) = self.breakpoint_at(x, y) => {
+                self.toggle_debug_breakpoint(line);
+            }
             Target::Gutter => match self.fold_at(x, y) {
                 Some(line) => self.click_fold(line),
                 None => self.click_editor(x, y),

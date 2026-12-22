@@ -485,6 +485,7 @@ impl App {
                 SidebarView::Files => self.show_files(),
                 SidebarView::Search => self.show_global_search(false, None),
                 SidebarView::Agent => self.show_agent(),
+                SidebarView::Debug => self.show_debug_sidebar(self.layout.right_sidebar.contains(x, y)),
                 SidebarView::Commit => self.show_commit(),
             }
 

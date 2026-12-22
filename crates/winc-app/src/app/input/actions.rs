@@ -722,6 +722,16 @@ impl App {
             ToggleTerminalPanel => self.click_terminal_button(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
+            DebugStart => self.debug_command("start"),
+            DebugPause => self.debug_command("pause"),
+            DebugStop => self.debug_command("stop"),
+            DebugRestart => self.debug_command("restart"),
+            DebugToggleBreakpoint => self.debug_command("toggle"),
+            DebugStepOver => self.debug_command("next"),
+            DebugStepIn => self.debug_command("stepIn"),
+            DebugStepOut => self.debug_command("stepOut"),
+            DebugPanel => self.debug_command("panel"),
+            DebugConsole => self.debug_command("console"),
             RunConfiguration => self.run_current_config(),
             RunCurrentFile => self.run_active_file(),
             SelectPythonInterpreter => self.open_python_picker(),
@@ -836,6 +846,21 @@ impl App {
     /// 命令当前是否可用：属于某个模块的命令只在模块开着时可用。
     pub(in crate::app) fn action_available(&self, action: Action) -> bool {
         match action {
+            Action::DebugStepOver | Action::DebugStepIn | Action::DebugStepOut => {
+                return self.debug.phase == crate::app::debug::Phase::Paused;
+            }
+            Action::DebugPause => return self.debug.phase == crate::app::debug::Phase::Running,
+            Action::DebugStop | Action::DebugRestart => {
+                use crate::app::debug::Phase;
+                return matches!(self.debug.phase, Phase::Launching | Phase::Running | Phase::Paused);
+            }
+            Action::DebugStart => {
+                use crate::app::debug::Phase;
+                return matches!(self.debug.phase, Phase::Idle | Phase::Paused);
+            }
+            Action::DebugToggleBreakpoint => {
+                return self.editor.active().is_some_and(|doc| doc.path.is_some());
+            }
             Action::Save | Action::SaveWithoutFormatting | Action::SaveAs
                 if self.editor.active().is_some_and(|doc| doc.terminal) =>
             {
@@ -1079,6 +1104,7 @@ impl App {
         let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
+            SidebarView::Debug => Focus::Editor,
             SidebarView::Agent => Focus::Agent,
             SidebarView::Commit => self.commit_view_focus(),
         };

@@ -5,6 +5,11 @@
 //! `state.json` 中。写入都先写临时文件并落盘，再改名覆盖。
 
 mod config;
+mod debug;
+pub use debug::{
+    DebugConfig, DebugConsole, DebugRequest, create_debug_configs, debug_configs_path,
+    find_codelldb, find_lldb_dap, load_debug_configs, parse_debug_configs,
+};
 mod lsp_command;
 pub use lsp_command::LspCommand;
 pub mod files;

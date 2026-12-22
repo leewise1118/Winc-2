@@ -109,6 +109,54 @@ impl Screen<'_> {
         );
     }
 
+    pub(super) fn debug_mark(&self, line: usize) -> bool {
+        self.doc.breakpoints().get(line).is_some()
+            || self.debug_frame().is_some_and(|(at, _)| at == line)
+            || self.app.pointer.hover == Hover::Breakpoint(line)
+    }
+
+    pub(super) fn draw_debug_mark(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
+        let p = &*self.app.palette;
+        let (x, y) = self.bookmark_center(row);
+        let arrow = self.debug_frame().is_some_and(|(line, _)| line == row.line);
+        let point = self.doc.breakpoints().get(row.line);
+        if point.is_some() || !arrow {
+            let color = match point {
+                Some(bp) if !bp.enabled => p.debug_breakpoint_disabled,
+                Some(_) => p.debug_breakpoint,
+                None => p.debug_breakpoint.alpha(0.42),
+            };
+            let radius = if arrow { 3.5 } else { 5.0 };
+            let cx = if arrow { x - 5.0 } else { x };
+            let dot = Rect::new(cx - radius, y - radius, radius * 2.0, radius * 2.0);
+            frame.rect_clipped(dot, radius, color, self.gutter);
+            if let Some(bp) = point {
+                if bp.enabled && !bp.verified {
+                    frame.rect_clipped(dot.inset(1.5, 1.5), radius - 1.5, p.editor_bg, self.gutter);
+                }
+                if bp.condition.is_some() || bp.hit_condition.is_some() || bp.log_message.is_some()
+                {
+                    let side = if arrow { 2.5 } else { 4.0 };
+                    let inner = if bp.enabled && !bp.verified {
+                        color
+                    } else {
+                        p.editor_bg
+                    };
+                    frame.rect_clipped(
+                        Rect::new(cx - side / 2.0, y - side / 2.0, side, side),
+                        0.0,
+                        inner,
+                        self.gutter,
+                    );
+                }
+            }
+        }
+        if arrow {
+            let cx = if point.is_some() { x + 3.0 } else { x };
+            icons::play_solid(frame, (cx, y), p.debug_frame_arrow, self.gutter);
+        }
+    }
+
     /// 书签绘制在行号左侧的空白处（开着逐行追溯时在那一栏右边），没有书签时画 LaTeX 的错误红点。
     pub(super) fn draw_bookmark(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
         if self.doc.bookmarks().contains(row.line) {

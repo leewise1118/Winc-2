@@ -544,6 +544,7 @@ impl App {
     ///
     /// `App` 的焦点只在这里改写，不直接赋值给 `focus` 字段。
     pub(in crate::app) fn set_focus(&mut self, focus: Focus) {
+        self.terminal.debug_focused=false;
         self.focus = focus;
         self.settle_focus();
     }
@@ -652,6 +653,8 @@ impl App {
                 self.poll_definitions();
                 self.poll_lsp_places();
             }
+            UserEvent::Dap => self.poll_dap(),
+            UserEvent::DebugApproved(ok) => self.debug_approved(ok),
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::Agent => self.poll_agent(),
             UserEvent::AcpProbe(id, ok) => self.acp_result(id, ok),

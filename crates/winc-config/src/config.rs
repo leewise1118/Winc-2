@@ -69,8 +69,10 @@ impl Config {
   }
 }"#;
 
-    /// Build the selected command without spawning. See [Config::agent_profile]
-    /// for the scope of explicit approval.
+    /// Build the selected command without spawning.
+    ///
+    /// # Errors
+    /// Propagates profile selection and approval errors from [`Config::agent_profile`].
     pub fn agent_command(
         &self,
         project: Option<&Config>,
@@ -85,6 +87,11 @@ impl Config {
     /// Call on user/portable settings. Approve only the reviewed project snapshot,
     /// including its default selection, arguments and environment. Never persist
     /// approval in the project itself or reuse it after a reload.
+    ///
+    /// # Errors
+    /// Returns [`AgentProfileError::Missing`] if the default name or selected profile
+    /// is missing, or [`AgentProfileError::ProjectApprovalRequired`] if a project
+    /// selects or defines the profile without approval.
     pub fn agent_profile<'a>(
         &'a self,
         project: Option<&'a Config>,
@@ -115,6 +122,14 @@ pub const ENVIRONMENT_SELECT: &str = "environment";
 /// 每一项都是可选的，`None`（集合类型为空）表示用户没写过，使用默认值。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
+    /// User-only LLDB DAP adapter executable.
+    pub lldb_dap_path: Option<String>,
+    /// User-only CodeLLDB adapter executable (`codelldb`).
+    pub codelldb_path: Option<String>,
+    /// Enable the embedded loopback DebugMCP HTTP server (`127.0.0.1`).
+    pub debug_mcp_enabled: Option<bool>,
+    /// Port for the embedded DebugMCP HTTP server (default `3001`).
+    pub debug_mcp_port: Option<u16>,
     /// Selected ACP profile name.
     pub agent_default_profile: Option<String>,
     /// ACP commands indexed by profile name.
