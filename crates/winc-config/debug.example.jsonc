@@ -1,0 +1,22 @@
+{
+  "configurations": [
+    {
+      "name": "Launch (LLDB)",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/myapp",
+      "cwd": "${workspaceFolder}",
+      "args": [],
+      "env": {},
+      "stopOnEntry": false,
+      "console": "internalConsole",
+      "initCommands": [],
+      "preRunCommands": []
+    },
+    {
+      "name": "Attach (LLDB)",
+      "type": "lldb-dap",
+      "request": "attach"
+    }
+  ]
+}

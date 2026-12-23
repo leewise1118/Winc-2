@@ -11,6 +11,7 @@
 //! 各模块只处理调用方传入的文本，不访问磁盘，也不依赖界面。
 
 pub mod bookmarks;
+pub mod breakpoints;
 pub mod definition;
 pub mod goto;
 pub mod keypath;

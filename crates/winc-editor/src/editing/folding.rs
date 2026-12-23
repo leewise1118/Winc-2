@@ -12,8 +12,9 @@ mod wrapping;
 use wrapping::*;
 
 pub(crate) use wrapping::WindowKey;
+pub(crate) use wrapping::WrapCancel;
 pub(crate) use wrapping::line_breaks;
-pub use wrapping::{LineWindow, WrapJob, WrapKey, WrapResult};
+pub use wrapping::{FinishWrap, LineWindow, WrapJob, WrapKey, WrapResult};
 
 use std::ops::{ControlFlow, Range};
 use std::rc::Rc;
@@ -101,6 +102,8 @@ pub(crate) struct Wrap {
     ///
     /// 文本修改、末尾追加时只重算受影响的行，并同步记录新的版本。
     pub revision: u64,
+    /// 计算时对应的断行布局计数（见 [`Document::wrap_epoch`]）。
+    pub epoch: u64,
 }
 
 impl Wrap {
@@ -585,13 +588,13 @@ impl Folds {
     /// 开启、关闭自动换行或更换宽度：按 `text` 整体重新计算。
     ///
     /// `wrap` 是（断行宽度，列宽规则），`None` 表示关闭；`limits` 是各行参与断行的字符数上限，
-    /// `revision` 是此时的文档版本号。
+    /// `(revision, epoch)` 是此时的文档版本号与断行布局计数。
     pub(crate) fn set_wrap(
         &mut self,
         text: &impl Lines,
         wrap: Option<(usize, CellRule)>,
         limits: Limits<'_>,
-        revision: u64,
+        (revision, epoch): (u64, u64),
     ) {
         self.wrap = wrap.map(|(width, rule)| {
             let rows = wrapped_lines(text, 0..usize::MAX, width, rule, limits);
@@ -603,6 +606,7 @@ impl Folds {
                 long: rows.long,
                 partial: false,
                 revision,
+                epoch,
             }
         });
         self.rebuild();
@@ -732,6 +736,7 @@ pub(crate) struct Tracked<'a> {
     pub folds: &'a mut Folds,
     /// 需要随修改移动的书签。
     pub bookmarks: &'a mut Bookmarks,
+    pub breakpoints: &'a mut crate::Breakpoints,
     /// 需要随修改移动的显示整行的行。
     pub whole: &'a mut WholeLines,
     /// 需要随修改移动的模态编辑层的标记与修改列表。
@@ -794,7 +799,8 @@ impl EditBuffer for Tracked<'_> {
         }
         let before = self.text.line_count();
         // 书签和显示整行的行需要修改所在的行范围，该范围必须在修改之前计算。
-        let marked = !self.bookmarks.is_empty() || self.whole.tracks();
+        let marked =
+            !self.breakpoints.is_empty() || !self.bookmarks.is_empty() || self.whole.tracks();
         let (start_line, end_line, whole_lines) = if !marked {
             (0, 0, false)
         } else {
@@ -807,6 +813,10 @@ impl EditBuffer for Tracked<'_> {
                     && self.text.line_start(self.text.line_of(end)) == end,
             )
         };
+        // 在行首换行时，断点跟随原文。
+        let insert_before = !self.breakpoints.is_empty()
+            && removed == 0
+            && start == self.text.line_start(start_line);
         // 自动换行需要重新计算受影响的行。
         let wrap_lines = self.folds.wrap.is_some().then(|| {
             let end = (start + removed).min(self.text.end_pos());
@@ -835,6 +845,10 @@ impl EditBuffer for Tracked<'_> {
         let delta = after as isize - before as isize;
         self.bookmarks
             .edit(start_line, end_line, delta, whole_lines);
+        if !self.breakpoints.is_empty() {
+            self.breakpoints
+                .edit(start_line, end_line, delta, whole_lines || insert_before);
+        }
         if marked {
             (self.whole).edit(start_line, end_line, delta, whole_lines);
         }
@@ -856,7 +870,9 @@ impl EditBuffer for Tracked<'_> {
     /// 没有折叠、自动换行、行标记、其他窗格状态、语言服务器、内联提示、色块或诊断时，整批修改交给
     /// 文本处理（大文件的片段表可一次完成）。其余情况逐处计算范围再修改。
     fn replace_each(&mut self, changes: &[(usize, usize, &str)]) {
-        let marked = !self.bookmarks.is_empty() || !self.whole.lines.is_empty();
+        let marked = !self.breakpoints.is_empty()
+            || !self.bookmarks.is_empty()
+            || !self.whole.lines.is_empty();
         let parked = !self.parked.is_empty();
         if self.lsp.is_none()
             && self.inlays.is_empty()

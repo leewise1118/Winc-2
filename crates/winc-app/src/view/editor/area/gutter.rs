@@ -109,13 +109,100 @@ impl Screen<'_> {
         );
     }
 
+    pub(super) fn debug_mark(&self, line: usize) -> bool {
+        self.doc.breakpoints().get(line).is_some()
+            || self.native_debug_frame().is_some_and(|(at, _)| at == line)
+            || self.app.pointer.hover == Hover::Breakpoint(line)
+    }
+
+    pub(super) fn draw_debug_mark(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
+        let p = &*self.app.palette;
+        let (x, y) = self.bookmark_center(row);
+        let arrow = self.native_debug_frame().is_some_and(|(line, _)| line == row.line);
+        let point = self.doc.breakpoints().get(row.line);
+        if point.is_some() || !arrow {
+            let color = match point {
+                Some(bp) if !bp.enabled => p.debug_breakpoint_disabled,
+                Some(_) => p.debug_breakpoint,
+                None => p.debug_breakpoint.alpha(0.42),
+            };
+            let radius = if arrow { 3.5 } else { 5.0 };
+            let cx = if arrow { x - 5.0 } else { x };
+            let dot = Rect::new(cx - radius, y - radius, radius * 2.0, radius * 2.0);
+            frame.rect_clipped(dot, radius, color, self.gutter);
+            if let Some(bp) = point {
+                if bp.enabled && !bp.verified {
+                    frame.rect_clipped(dot.inset(1.5, 1.5), radius - 1.5, p.editor_bg, self.gutter);
+                }
+                if bp.condition.is_some() || bp.hit_condition.is_some() || bp.log_message.is_some()
+                {
+                    let side = if arrow { 2.5 } else { 4.0 };
+                    let inner = if bp.enabled && !bp.verified {
+                        color
+                    } else {
+                        p.editor_bg
+                    };
+                    frame.rect_clipped(
+                        Rect::new(cx - side / 2.0, y - side / 2.0, side, side),
+                        0.0,
+                        inner,
+                        self.gutter,
+                    );
+                }
+            }
+        }
+        if arrow {
+            let cx = if point.is_some() { x + 3.0 } else { x };
+            icons::play_solid(frame, (cx, y), p.debug_frame_arrow, self.gutter);
+        }
+    }
+
     /// 书签绘制在行号左侧的空白处（开着逐行追溯时在那一栏右边），没有书签时画 LaTeX 的错误红点。
+    /// 行 `line` 有断点或书签，行号左侧的位置已被占用。
+    pub(super) fn marked(&self, line: usize) -> bool {
+        self.doc.bookmarks().contains(line) || self.has_breakpoint(line)
+    }
+
+    /// 行 `line` 有要显示的断点。
+    pub(super) fn has_breakpoint(&self, line: usize) -> bool {
+        self.breakpoints
+            && self
+                .doc
+                .bookmarks()
+                .breakpoints()
+                .binary_search(&line)
+                .is_ok()
+    }
+
+    /// 断点和书签绘制在行号左侧的空白处（开着逐行追溯时在那一栏右边），同一行两者都有时只画断点，
+    /// 都没有时画 LaTeX 的错误红点。鼠标指着可以设置断点的位置时画一个淡的断点。
     pub(super) fn draw_bookmark(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
-        if self.doc.bookmarks().contains(row.line) {
+        if self.has_breakpoint(row.line) {
+            let path = self.doc.path.as_deref();
+            let rejected = path.is_some_and(|path| self.app.breakpoint_rejected(path, row.line));
+            let center = self.bookmark_center(row);
+            icons::breakpoint(
+                frame,
+                center,
+                !rejected,
+                self.app.palette.error,
+                self.gutter,
+            );
+        } else if self.doc.bookmarks().contains(row.line) {
             let center = self.bookmark_center(row);
             icons::bookmark(frame, center, self.app.palette.accent, self.gutter);
         } else if self.problems.binary_search(&row.line).is_ok() {
             self.draw_problem_dot(frame, row, self.app.palette.error);
+        } else if self.breakpoints && self.app.pointer.hover == Hover::Breakpoint(row.line) {
+            let color = self.app.palette.error;
+            let center = self.bookmark_center(row);
+            icons::breakpoint(
+                frame,
+                center,
+                true,
+                color.alpha(color.a * 0.35),
+                self.gutter,
+            );
         }
     }
 
@@ -178,7 +265,7 @@ impl Screen<'_> {
         let Some(requests) = &self.http_requests else {
             return;
         };
-        if requests.binary_search(&row.line).is_err() || self.doc.bookmarks().contains(row.line) {
+        if requests.binary_search(&row.line).is_err() || self.marked(row.line) {
             return;
         }
         let (app, p, gutter) = (self.app, &*self.app.palette, self.gutter);

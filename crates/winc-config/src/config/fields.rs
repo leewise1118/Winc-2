@@ -163,6 +163,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("format", FORMAT),
     ("files", FILES),
     ("lsp", LSP),
+    ("debug", DEBUG),
     ("plugins", super::plugins::PLUGINS),
 ];
 
@@ -172,10 +173,11 @@ pub(super) const PROJECT_SECTIONS: &[(&str, &[Field])] = &[
     ("files", FILES),
     ("plugins", super::plugins::PROJECT_PLUGINS),
     ("lsp", PROJECT_LSP),
+    ("window", WINDOW),
 ];
 
 pub(super) fn user_only(key: &str) -> bool {
-    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands")
+    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands" | "debug")
 }
 
 /// 顶层的单值设置，写在各节之后。
@@ -225,7 +227,7 @@ pub(super) const TOP_LEVEL: &[Field] = &[
                 problems.push(t!("config-language-invalid", name = name));
             }
         },
-        write: |config| Some(Json::String(config.language?.key().to_owned())),
+        write: |config| Some(Json::String(config.language.as_ref()?.key().to_owned())),
     },
 ];
 
@@ -685,7 +687,41 @@ const TERMINAL: &[Field] = &[
         },
         write: |config| config.terminal_size.map(number),
     },
+    Field {
+        key: "lineHeight",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("config-label-line-height");
+            config.terminal_line_height =
+                read_number(value, name, Config::LINE_HEIGHT_RANGE, label, problems)
+        },
+        write: |config| config.terminal_line_height.map(number),
+    },
     weight_field!(terminal_font_weight),
+    string_field!("fontFeatures", terminal_font_features),
+    Field {
+        key: "theme",
+        hint: Hint::String,
+        read: |config, value, name, problems| {
+            config.terminal_theme = match value.as_str() {
+                Some("auto") => Some(ThemeChoice::Auto),
+                Some("light") => Some(ThemeChoice::Light),
+                Some("dark") => Some(ThemeChoice::Dark),
+                _ => {
+                    problems.push(t!("config-theme-invalid", name = name));
+                    None
+                }
+            }
+        },
+        write: |config| {
+            let value = match config.terminal_theme? {
+                ThemeChoice::Auto => "auto",
+                ThemeChoice::Light => "light",
+                ThemeChoice::Dark => "dark",
+            };
+            Some(Json::String(value.into()))
+        },
+    },
     cursor_style_field!(terminal_cursor_style),
     bool_field!("cursorBlinking", terminal_cursor_blinking),
     string_field!("shell", terminal_shell),
@@ -693,6 +729,7 @@ const TERMINAL: &[Field] = &[
     bool_field!("shellIntegration", terminal_shell_integration),
     bool_field!("markErrors", terminal_mark_errors),
     bool_field!("confirmClose", terminal_confirm_close),
+    bool_field!("restoreSession", terminal_restore_session),
     bool_field!("restoreOutput", terminal_restore_output),
     bool_field!("prompt", terminal_prompt),
     bool_field!("gitEditor", terminal_git_editor),
@@ -807,6 +844,7 @@ const GIT: &[Field] = &[
             })
         },
     },
+    bool_field!("commitTree", git_commit_tree),
     bool_field!("stagingArea", git_staging_area),
     bool_field!("confirmCommitAll", git_confirm_commit_all),
     bool_field!("combinedDiff", git_combined_diff),
@@ -1003,12 +1041,14 @@ fn read_agent_profile(item: &Json) -> Option<AgentProfile> {
 use ai::AI;
 mod commands;
 mod editor;
-use commands::{commands_json, read_commands, read_server_commands, server_commands_json};
+use commands::{DEBUG, commands_json, read_commands, read_server_commands, server_commands_json};
 use editor::EDITOR;
 pub(super) mod hosts;
 use hosts::{hosts_json, read_env, read_hosts, read_trimmed};
 mod network;
 use network::NETWORK;
+mod window;
+use window::WINDOW;
 pub(super) mod servers;
 pub use servers::set_settings_sections;
 use servers::{LSP, PROJECT_LSP, string_map};
@@ -1466,6 +1506,26 @@ pub(super) fn read_bool(value: &Json, key: &str, problems: &mut Problems) -> Opt
 /// 读取数字设置并检查范围，类型不符或超出 `range` 时向 `problems` 记录问题并返回 `None`。
 ///
 /// 整数写法同样接受（如 `"size": 14`）；`label` 用于问题文案中的名称。
+/// 读入一个指定范围内的整数秒（或整数 `u64`）；不是数字、超出范围或含小数时记入问题并返回 `None`。
+pub(super) fn read_u64(
+    value: &Json,
+    name: &str,
+    range: std::ops::RangeInclusive<f32>,
+    label: &str,
+    problems: &mut Problems,
+) -> Option<u64> {
+    read_number(value, name, range, label, problems)
+        .filter(|v| {
+            let whole = v.fract() == 0.0;
+            if !whole {
+                let value = v.to_string();
+                problems.with_value(t!("config-not-integer", name = name, value = value));
+            }
+            whole
+        })
+        .map(|v| v as u64)
+}
+
 fn read_number(
     value: &Json,
     key: &str,

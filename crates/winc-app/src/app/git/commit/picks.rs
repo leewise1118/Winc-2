@@ -72,8 +72,15 @@ impl App {
             .filter(|e| paths.contains(&e.path))
             .cloned()
             .collect();
+        let root = self.git.root.clone();
         for entry in &entries {
             self.git.commit.set_checked(entry, on);
+            if let Some(root) = root.as_deref() {
+                self.git.commit.record_pick(root, entry, on);
+            }
+        }
+        if let Some(root) = root.as_deref() {
+            self.persist_changelists(root);
         }
         self.request_redraw();
     }
@@ -96,6 +103,7 @@ impl App {
         let checked: Vec<PathBuf> = (self.git.commit.picked_entries(status))
             .map(|e| e.path.clone())
             .collect();
+        self.git.commit.committed_paths = checked.clone();
         if !self.save_dirty_documents(&checked) {
             return;
         }
@@ -510,8 +518,16 @@ impl CommitState {
         }
     }
 
-    /// `HEAD` 现在是 `oid`：变了时按块的勾选全部作废。
-    pub(in crate::app) fn head_is(&mut self, oid: Option<&str>) {
+    pub(in crate::app) fn finish_commit_checks(&mut self) {
+        if !self.staging() {
+            self.picks.committed();
+        }
+    }
+
+    /// 清理已无改动的路径；HEAD 变化后旧的行号不再适用。
+    pub(in crate::app) fn refresh_checks(&mut self, status: &Status) {
+        self.picks.retain_changes(status);
+        let oid = status.oid.as_deref();
         if self.head.as_deref() != oid {
             self.head = oid.map(str::to_owned);
             self.picks.clear_skips();

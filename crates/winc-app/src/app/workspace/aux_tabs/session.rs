@@ -47,7 +47,9 @@ impl App {
             let dock = self.side_dock(right);
             let state = self.terminal.dock(dock);
             let shown = self.active_aux_tab_in(dock).and_then(|tab| match tab {
+                AuxTab::NativeDebug=>None,
                 AuxTab::Outline => Some(AuxKind::Outline),
+                AuxTab::Debug | AuxTab::Problems => None,
                 AuxTab::Result(tab) => self.saved_result_kind(tab),
             });
             AuxPanel {
@@ -74,7 +76,9 @@ impl App {
         if self.frame.bench.silent() || self.restoring_tabs() {
             return;
         }
-        match self.current_session().and_then(|s| s.aux.clone()) {
+        let session = self.current_session().cloned();
+        self.restore_debug(session.as_ref());
+        match session.and_then(|s| s.aux) {
             Some(aux) => self.restore_aux_session(Some(&aux)),
             // 现场里记成开着的空面板不打开。
             None => {
@@ -108,13 +112,17 @@ impl App {
             let saved = tabs.iter().copied().find(|&tab| {
                 let kind = match tab {
                     AuxTab::Outline => Some(AuxKind::Outline),
+                    AuxTab::NativeDebug | AuxTab::Debug | AuxTab::Problems => None,
                     AuxTab::Result(tab) => self.saved_result_kind(tab),
                 };
                 kind.is_some() && kind == panel.shown
             });
             let shown = saved.or(spare);
             match shown {
+                Some(AuxTab::NativeDebug)=>self.native_debug.in_panel=true,
                 Some(AuxTab::Outline) => self.panels.outline.in_panel = true,
+                Some(AuxTab::Debug) => self.debug.panel.in_panel = true,
+                Some(AuxTab::Problems) => self.lsp.panel.in_panel = true,
                 Some(AuxTab::Result(tab)) => self.show_restored_result(tab),
                 None => {}
             }

@@ -19,7 +19,7 @@ pub const MAGIC: [u8; 8] = *b"winc-pty";
 /// 协议版本号。
 ///
 /// 消息的格式每变化一次加一。
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 16;
 /// 一条消息的长度上限（字节，64 MiB）。
 ///
 /// 超过上限的消息视为对方出错并断开连接，避免一个错误的长度使对端分配数 GB 内存。
@@ -671,8 +671,16 @@ pub const RAW_CMD_TAIL: &[u8] = &[0xff];
 /// 主程序发给辅助进程的消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToHelper {
+    /// Windows 调试进程：仅释放此终端创建时保留的主线程句柄。
+    #[cfg(windows)]
+    Resume {
+        /// 标签号。
+        tab: u16,
+    },
     /// 新建一个终端。
     Spawn {
+        /// 调试器附加前保留主线程的初始挂起状态，仅 Windows 支持。
+        suspended: bool,
         /// 标签号，由主程序分配，不复用。
         tab: u16,
         /// 要运行的程序；为 `None` 时依次取环境变量 `SHELL`、用户数据库中的登录 shell，最后用
@@ -688,6 +696,8 @@ pub enum ToHelper {
         ///
         /// 辅助进程在该环境基础上设置 `TERM` 等若干变量。
         env: Vec<(Vec<u8>, Vec<u8>)>,
+        /// 已经用户批准的目标环境覆盖项，清理继承的终端环境后再应用。
+        overrides: Vec<(Vec<u8>, Vec<u8>)>,
         /// 回滚缓冲最多多少行。
         scrollback: u32,
         /// 尺寸。
@@ -834,6 +844,13 @@ pub enum FromHelper {
         /// 行号是否按尚未发出的那一帧（`Frame::full`：重排、清空回滚之后）计算：主程序据此等
         /// 那一帧到达后再更新命令栏和色带，避免闪烁。
         early: bool,
+    },
+    /// 伪终端启动成功，进程号供调试适配器使用。
+    Spawned {
+        /// 标签号。
+        tab: u16,
+        /// 直接启动的进程的本机进程号。
+        pid: u32,
     },
     /// 前台进程变化（标签名取自它）。
     Process {

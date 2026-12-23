@@ -392,7 +392,22 @@ impl TextField {
             self.set_caret(0, extend);
         } else if target > i64::from(last) {
             self.set_caret(self.text.len(), extend);
-        } else if let Some((pos, end)) = self.view.nearest_place(target as u32, x) {
+        } else if let Some((pos, end)) = {
+            // Embedded Markdown can reserve extra rows for a rendered block.
+            let mut row = target;
+            loop {
+                if let Some(place) = self.view.nearest_place(row as u32, x) {
+                    break Some(place);
+                }
+                if delta == 0 {
+                    break None;
+                }
+                row += delta.signum();
+                if row < 0 || row > i64::from(last) {
+                    break None;
+                }
+            }
+        } {
             self.set_caret(pos, extend);
             self.upstream = end;
         }

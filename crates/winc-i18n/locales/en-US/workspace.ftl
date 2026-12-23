@@ -98,6 +98,12 @@ workspace-open-folder-where-detail = Opening it in this window closes “{ $curr
 workspace-open-folder-this-window = This Window
 workspace-open-folder-new-window = New Window
 workspace-open-folder-attach = Add to This Project
+workspace-move-untitled = { $count ->
+        [one] Do you want to move the untitled document into “{ $name }”?
+       *[other] Do you want to move the { $count } untitled documents into “{ $name }”?
+    }
+workspace-move-untitled-detail = If you don’t move them, “{ $name }” opens in a new window and they stay in this window.
+workspace-move-untitled-move = Move
 
 ## Start page
 
@@ -136,6 +142,7 @@ workspace-search-exclude-example = e.g. *.min.js, docs
 workspace-search-searching = Searching…
 workspace-search-scope-project = In Project
 workspace-search-scope-directory = Directory
+workspace-search-scope-file = Current File
 workspace-search-dock-bottom = Show in Bottom Panel
 workspace-search-dock-right = Show in Right Panel
 workspace-search-dock-tab = Search
@@ -168,6 +175,7 @@ workspace-search-not-utf8 = Not UTF-8 encoded; can’t replace
 workspace-search-tool-refresh = Search again
 workspace-search-tool-clear = Clear search results
 workspace-search-tool-open-in-editor = Open results in editor
+workspace-search-tool-copy-all = Copy all matching lines
 workspace-search-editor-title = Search: { $query }
 workspace-search-tool-open-dialog = Open in a dialog
 workspace-search-tool-expand-all = Expand all
@@ -260,6 +268,8 @@ workspace-stash-title = Stash Changes
 workspace-stash-placeholder = Message (optional)
 workspace-stash-hint = Includes untracked files · { common-key-enter } Stash
 workspace-picker-remote-hosts-placeholder = Select a host, or type user@host or host:folder
+workspace-picker-remote-containers-placeholder = Filter containers by name or image…
+workspace-picker-remote-terminal-placeholder = Select a host, or type user@host
 workspace-picker-remote-folders-placeholder = Type to filter folders, / to enter; paths work too
 workspace-picker-remote-connected = Connected
 workspace-picker-remote-connect = Connect to { $host }
@@ -304,11 +314,22 @@ workspace-remote-dialog-missing-key = Key file not found
 workspace-remote-dialog-connect = Connect
 workspace-remote-dialog-connecting = Connecting…
 workspace-remote-dialog-preparing = Preparing Server…
+workspace-remote-dialog-downloading = Downloading Server ({ $percent }%)…
 workspace-remote-dialog-installing = Installing Server…
 workspace-remote-dialog-starting = Starting Server…
 workspace-remote-dialog-invalid-host = Invalid host name
 workspace-remote-dialog-invalid-port = Invalid port
+workspace-remote-connection-failed = SSH connection failed
+workspace-remote-key-permissions = SSH ignored the key due to open permissions.
+workspace-remote-publickey-failed = Public key rejected. Check username and key.
+workspace-remote-auth-failed = SSH authentication failed.
+workspace-remote-host-key-changed = Host key changed. Verify the host first.
+workspace-remote-host-key-failed = Host key verification failed.
 workspace-picker-remote-new = New Host…
+workspace-picker-remote-containers = Docker Containers…
+workspace-picker-remote-containers-on = Containers on { $host }…
+workspace-picker-remote-no-containers = No running containers
+workspace-picker-remote-no-matching-containers = No matching containers
 workspace-remote-menu = Connect to SSH Host…
 workspace-remote-submenu = Connect to SSH Host
 workspace-remote-other = Other Host…
@@ -317,6 +338,9 @@ workspace-start-remote = Connect to SSH Host
 workspace-remote-status-connected = SSH: { $host }
 workspace-remote-status-lost = SSH: { $host } (disconnected)
 workspace-remote-status-stalled = SSH: { $host } (not responding)
+workspace-remote-container-connected = Docker: { $host }
+workspace-remote-container-lost = Docker: { $host } (disconnected)
+workspace-remote-container-stalled = Docker: { $host } (not responding)
 workspace-port-forward = Forward a Port…
 workspace-port-open = Open in Browser
 workspace-port-copy = Copy Local Address
@@ -341,13 +365,32 @@ workspace-port-stopped = Stopped forwarding { $remote }
 workspace-port-forgotten = { $remote } is no longer remembered for { $host }
 workspace-remote-connecting = Connecting to { $host }…
 workspace-remote-preparing = Preparing the server for { $host }…
+workspace-remote-downloading = Downloading the server for { $host } ({ $percent }%)…
 workspace-remote-installing = Installing the server program on { $host }…
 workspace-remote-starting = Starting the server program on { $host }…
 workspace-remote-canceled = Connection canceled
 workspace-remote-failed = Couldn’t connect to { $host }: { $error }
 workspace-remote-not-project = “{ $name }” isn’t a folder or project file
 workspace-remote-no-server = the installation is missing the remote server program; reinstall Winc
-workspace-remote-server-offline = Cannot get the remote server program: { $reason }. On a computer with internet access, download { $url }, rename it to { $name } and put it in { $dir }, then connect again.
+workspace-remote-server-offline =
+    Couldn’t download remote server: { $reason }
+    URL: { $url }
+    Manual install: download the file above and click “Import…” to select it, or rename it to { $name } and place it in { $dir }.
+workspace-remote-download-notice = Couldn’t download remote server: { $reason }
+workspace-remote-error-proxy = Unable to connect to proxy
+workspace-remote-error-proxy-auth = Proxy authentication failed
+workspace-remote-error-timeout = Download timed out
+workspace-remote-error-network = Unable to reach download server
+workspace-remote-error-certificate = TLS certificate verification failed
+workspace-remote-error-not-found = Server package not found (HTTP 404)
+workspace-remote-error-rate-limited = Download request rate-limited (HTTP 403/429)
+workspace-remote-error-checksum = SHA-256 verification failed
+workspace-remote-import-action = Import…
+workspace-remote-import-choose = Select Remote Server Binary
+workspace-remote-import-ok = Imported { $system } remote server. Reconnecting…
+workspace-remote-import-mismatch = File doesn’t match the { $system } remote server (check version and architecture)
+workspace-remote-import-read-failed = Couldn’t read file: { $error }
+workspace-remote-import-write-failed = Couldn’t save to cache: { $error }
 workspace-remote-unsupported-system = the host’s system ({ $system }) is not supported
 workspace-remote-install-timed-out = installing the server program timed out
 workspace-remote-download-failed = Couldn’t download the server: { $error }
@@ -365,15 +408,16 @@ workspace-release-notes-updated = Winc was updated to { $version }
 workspace-rename-branch-title = Rename Branch
 workspace-rename-branch-placeholder = Branch name
 workspace-rename-branch-hint = { common-key-enter } Rename
-workspace-tag-title = New Tag
-workspace-tag-placeholder = Tag name
-workspace-tag-hint = From { $commit } · { common-key-enter } Create
 
 ## Quick open
 
 workspace-picker-languages = { $count ->
         [one] { $count } language
        *[other] { $count } languages
+    }
+workspace-picker-wsl = { $count ->
+        [one] { $count } distribution
+       *[other] { $count } distributions
     }
 workspace-picker-notices = { $count ->
         [one] { $count } notice
@@ -419,14 +463,17 @@ workspace-picker-no-matching-recent-files = No matching recent files
 workspace-picker-recently-opened = Recently opened
 workspace-picker-no-matching-commands = No matching commands
 workspace-picker-no-matching-languages = No matching languages
+workspace-picker-no-matching-wsl = No matching WSL distributions
 workspace-picker-no-notices = No notices yet
 workspace-picker-no-matching-notices = No matching notices
 workspace-picker-recently-used = Recently used
 workspace-picker-symbols-too-large = File too large to list symbols
 workspace-picker-no-symbols = No symbols found in this file
 workspace-picker-no-matching-symbols = No matching symbols
+workspace-picker-no-workspace-symbols = No running language server offers workspace symbols
 workspace-picker-folders-placeholder = Search by name or path…
 workspace-picker-languages-placeholder = Select a language…
+workspace-picker-wsl-placeholder = Select a WSL distribution…
 workspace-picker-notices-placeholder = Filter notices…
 workspace-picker-folders-new-window = { $platform ->
     [macos] ⌥↩
@@ -562,6 +609,8 @@ workspace-add-folder-failed = Couldn’t add “{ $name }”: { $error }
 workspace-add-folder-skipped = These folders are no longer available and were not restored: { $names }
 workspace-project-saved = Saved project “{ $name }”
 workspace-project-files = Project Files
+workspace-project-icon-images = Image Files
+workspace-project-icon-change-failed = Couldn’t change the project icon: { $error }
 workspace-project-unsaved = Unsaved
 workspace-recent-project-tag = Project
 workspace-recent-project = { $name } (Project)
@@ -603,10 +652,11 @@ workspace-save-admin-failed = Writing as administrator failed
 workspace-save-admin-unavailable = Can’t ask for administrator rights: no authorization agent (pkexec) is available
 workspace-save-admin-prompt = Winc wants to save “{ $name }” as administrator.
 workspace-saved = Saved { $name }
-workspace-move-saving-one = “{ $name }” is still saving and wasn’t moved to the new window
+workspace-move-already-open = The other window already has { $names } open. These tabs stayed here.
+workspace-move-saving-one = “{ $name }” is still saving and wasn’t moved
 workspace-move-saving-many = { $count ->
-        [one] { $count } file is still saving and wasn’t moved to the new window
-       *[other] { $count } files are still saving and weren’t moved to the new window
+        [one] { $count } file is still saving and wasn’t moved
+       *[other] { $count } files are still saving and weren’t moved
     }
 workspace-drop-to-open = Drag a file or folder into the window to open it
 workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal with a backend for your desktop, such as xdg-desktop-portal-gtk, or drag files into the window to open them
@@ -635,6 +685,8 @@ workspace-close-save-many = { $count ->
     }
 workspace-close-save-all = Save All
 workspace-close-dont-save = Don’t Save
+workspace-close-keep-untitled = Keep Untitled
+workspace-close-keep-detail = Keep Untitled leaves the untitled documents open outside the folder.
 workspace-reopen-tab-none = No closed tabs to reopen
 
 ## Notices and window
@@ -672,3 +724,119 @@ workspace-recent-remote = { $name } ({ $host })
 workspace-picker-snippets = { $count } snippets
 workspace-picker-snippets-placeholder = Search snippets
 workspace-picker-no-matching-snippets = No matching snippets
+
+workspace-agent-approve = Approve
+workspace-agent-retry = Retry
+workspace-agent-stop = Stop
+workspace-agent-send = Send ↑
+workspace-agent-new = + New
+workspace-agent-menu = Menu
+workspace-agent-you = You
+workspace-agent-details = Tool · Details
+workspace-agent-diff = Diff
+workspace-agent-open = Open
+workspace-agent-copy-title = Copy session title
+workspace-agent-copy = Copy
+workspace-agent-history = History
+workspace-agent-resume = Resume session
+workspace-agent-model = Model
+workspace-agent-mode = Mode
+workspace-agent-thinking = Thinking
+workspace-agent-restore-error = Cannot resume · Read-only · + New
+workspace-agent-restored = Session restored
+workspace-agent-fallback = New session · previous messages are read-only
+workspace-agent-connected = Connected
+workspace-agent-disconnected = Disconnected
+workspace-agent-configure = Configure agent in config.json
+workspace-agent-connecting = Connecting…
+workspace-agent-generating = Generating…
+workspace-agent-stopping = Stopping…
+workspace-agent-empty = No history
+workspace-agent-readonly = Read-only · Resume or + New
+workspace-agent-accept = Accept
+workspace-agent-reject = Reject
+workspace-agent-dirty = Save or resolve local edits before Agent writes
+workspace-agent-external = File changed on disk
+workspace-agent-conflict = File changed since Agent edit
+workspace-agent-close-first = Close the newly created file before rejecting it
+workspace-agent-selection-changed = Selection changed, attach again
+workspace-agent-follow = Follow Agent file locations
+workspace-agent-command = Project command
+workspace-agent-review = Review · Files written to disk: { $count }
+workspace-agent-plan = Plan · Steps: { $count }
+workspace-agent-effort = Effort
+workspace-agent-access = Access
+workspace-agent-unsupported = N/A
+workspace-agent-updating = Applying settings…
+workspace-agent-updated = Settings updated
+workspace-agent-welcome = How can I help?
+workspace-agent-hint = Use @ for files or / for commands
+workspace-agent-placeholder = Ask the agent…
+workspace-agent-low = Low
+workspace-agent-medium = Medium
+workspace-agent-high = High
+workspace-agent-xhigh = Extra high
+workspace-agent-read-only = Read-only
+workspace-agent-workspace = Workspace access
+workspace-agent-auto-review = Auto review
+workspace-agent-full-access = Full access
+
+workspace-agent-missing-link = Cannot open file
+workspace-agent-tracked = Following
+workspace-agent-track = Follow
+workspace-agent-run = Run
+workspace-agent-read = Read
+workspace-agent-edit = Edit
+workspace-agent-create = Create
+workspace-agent-delete = Delete
+workspace-agent-search = Search
+workspace-agent-subagent = Subagent
+workspace-agent-exit = Exit
+workspace-agent-no-output = No output received
+workspace-agent-preview-only = Diff preview
+workspace-agent-more = Expand for more
+
+workspace-agent-queue = Message queue
+workspace-agent-bottom = Jump to bottom
+workspace-agent-last-prompt = Latest prompt
+workspace-agent-enqueue = Queue
+workspace-agent-cancel-item = Remove
+workspace-agent-sessions = Sessions
+workspace-agent-archive = Archive session
+workspace-agent-archived = Archived
+workspace-agent-find = Search with /history keyword
+workspace-agent-switch = Switch Agent
+workspace-agent-new-session = New parallel session
+workspace-agent-waiting = Approval requested
+workspace-agent-done = Finished
+workspace-agent-context = Context usage
+workspace-agent-compress = Compact context
+workspace-agent-stop-now = Stop generation
+workspace-agent-export = Copy thread as Markdown
+workspace-agent-image-unsupported = Agent does not advertise image support
+workspace-agent-limit = Attachment too large
+workspace-agent-busy-session = Finish the current task and queued prompts first
+workspace-agent-empty-draft = Send or clear the existing draft first
+
+workspace-agent-continue = Continue sending
+workspace-agent-loading-diff = Loading Git diff
+workspace-agent-no-diff = No tracked changes
+
+workspace-agent-running = Running
+workspace-agent-pending = Pending
+workspace-agent-failed = Failed
+workspace-agent-observed = Observed file changes
+workspace-agent-preview-files = Review · { $count } files
+workspace-agent-compact-soon = Context nearly full. Compact or start a new session
+workspace-agent-child-wait = Needs action
+
+workspace-agent-approval-required = Approval required
+workspace-agent-steer = Steer
+workspace-agent-steering = Steering…
+workspace-agent-steer-tip = Steer the current turn (Ctrl + Enter)
+workspace-agent-steer-failed = Steering failed. Queue paused
+workspace-agent-compact-view = Activity · Compact
+workspace-agent-standard-view = Activity · Standard
+workspace-agent-full-view = Activity · Detailed
+workspace-agent-operations = Operations: { $count }
+workspace-agent-changed-files = Files: { $count }

@@ -403,7 +403,22 @@ impl Helper {
 
     fn handle(&mut self, message: ToHelper) {
         match message {
+            #[cfg(windows)]
+            ToHelper::Resume { tab } => {
+                if let Some(pty) = self.tabs.get_mut(&tab).and_then(|entry| entry.pty.as_mut())
+                    && let Err(error) = pty.resume_debug()
+                {
+                    self.send(&FromHelper::Failed {
+                        tab,
+                        reason: StartFailure::Refused,
+                        program: String::new(),
+                        error: error.to_string(),
+                    });
+                }
+            }
             ToHelper::Spawn {
+                suspended,
+                overrides,
                 tab,
                 program,
                 args,
@@ -418,6 +433,8 @@ impl Helper {
                 record,
             } => self.spawn(
                 tab,
+                suspended,
+                overrides,
                 program,
                 args,
                 login,
@@ -516,6 +533,8 @@ impl Helper {
     fn spawn(
         &mut self,
         id: u16,
+        suspended: bool,
+        overrides: Vec<(Vec<u8>, Vec<u8>)>,
         program: Option<Vec<u8>>,
         mut args: Vec<Vec<u8>>,
         #[cfg_attr(windows, allow(unused_mut))] mut login: bool,
@@ -528,6 +547,15 @@ impl Helper {
         replay: &[u8],
         record: Option<PathBuf>,
     ) {
+        if suspended && (!cfg!(windows) || program.as_ref().is_none_or(Vec::is_empty)) {
+            self.send(&FromHelper::Failed {
+                tab: id,
+                reason: StartFailure::Refused,
+                program: String::new(),
+                error: "Invalid suspended launch".into(),
+            });
+            return;
+        }
         if self.tabs.contains_key(&id) {
             self.send(&FromHelper::Failed {
                 tab: id,
@@ -538,6 +566,18 @@ impl Helper {
             return;
         }
         let mut env = environment(env);
+        // Keep the helper's private variables out of inherited environments.
+        // An explicit launch override also wins over synthesized TERM values.
+        for (key, value) in overrides {
+            env.retain(|(existing, _)| {
+                if cfg!(windows) {
+                    !existing.eq_ignore_ascii_case(&key)
+                } else {
+                    existing != &key
+                }
+            });
+            env.push((key, value));
+        }
         let program = program
             .filter(|p| !p.is_empty())
             .or_else(|| {
@@ -593,6 +633,8 @@ impl Helper {
             cwd
         };
         let command = Command {
+            #[cfg(windows)]
+            suspended,
             program: &path,
             argv0: &argv0,
             args: &args,
@@ -603,6 +645,11 @@ impl Helper {
         };
         match Pty::spawn(&command) {
             Ok(pty) => {
+                #[cfg(unix)]
+                let pid = pty.session() as u32;
+                #[cfg(windows)]
+                let pid = pty.pid;
+                self.send(&FromHelper::Spawned { tab: id, pid });
                 let mut term = Terminal::new(
                     usize::from(size.cols),
                     usize::from(size.rows),
@@ -1165,6 +1212,8 @@ fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
     const SCRIPT_VARS: &[&[u8]] = &[b"WINC_PROMPT", b"WINC_PYTHON", b"WINC_PYTHON_ENV"];
     // 开出终端的应用的地址，终端中的 `winc --wait` 据此交给它打开。
     const OWNER: &[u8] = b"WINC_TERMINAL";
+    // 调试适配器为在终端中启动的 Node.js 程序指定的变量，程序据此连接适配器。
+    const INSPECTOR: &[u8] = b"VSCODE_INSPECTOR_OPTIONS";
     const REPLACED: &[&[u8]] = &[
         b"TERM",
         b"COLORTERM",
@@ -1177,7 +1226,7 @@ fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         .filter(|(key, _)| {
             !REPLACED.contains(&&key[..])
                 && !SESSION.contains(&&key[..])
-                && !SESSION_PREFIXES.iter().any(|p| key.starts_with(p))
+                && (!SESSION_PREFIXES.iter().any(|p| key.starts_with(p)) || key == INSPECTOR)
                 && (!key.starts_with(b"WINC_") || SCRIPT_VARS.contains(&&key[..]) || key == OWNER)
         })
         .collect();

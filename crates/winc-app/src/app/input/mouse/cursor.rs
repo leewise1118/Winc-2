@@ -2,8 +2,9 @@
 
 use super::target::Target;
 use super::*;
+use crate::app::workspace::AgentHit;
 use crate::app::workspace::search_dialog::DialogPart;
-use crate::layout::PanelButton;
+use winc_layout::PanelButton;
 
 impl App {
     /// 根据鼠标位置和拖动状态更新鼠标指针的样式；鼠标在其他窗格上时按那个窗格判断。
@@ -107,13 +108,7 @@ impl App {
             return;
         }
         if self.settings.open {
-            if self.is_settings_window()
-                && let Some(direction) = self.resize_edge_at(x, y)
-            {
-                self.set_cursor_icon(resize_cursor(direction));
-                return;
-            }
-            self.update_settings_cursor(x, y);
+            self.update_settings_pointer(x, y);
             return;
         }
 
@@ -190,6 +185,12 @@ impl App {
             } else {
                 CursorIcon::Default
             }
+        } else if let Some(drag) = self.commit_dragging() {
+            if drag.target.is_none() && self.commit_parts().list.contains(x, y) {
+                CursorIcon::NotAllowed
+            } else {
+                CursorIcon::Default
+            }
         } else if matches!(
             self.pointer.drag,
             Drag::OutlineDivider { .. } | Drag::CommitDrawerDivider { .. }
@@ -217,10 +218,27 @@ impl App {
             } else {
                 CursorIcon::ColResize
             }
+        } else if matches!(self.pointer.drag, Drag::DebugSplitter(_))
+            || matches!(
+                self.pointer.hover,
+                Hover::Debug(crate::app::debug::DebugHit::Splitter(_))
+            )
+        {
+            if self.debug_parts().wide {
+                CursorIcon::ColResize
+            } else {
+                CursorIcon::RowResize
+            }
         } else if matches!(self.pointer.drag, Drag::GitPanelDivider { .. })
             || self.pointer.hover == Hover::GitPanel(crate::app::git::panel::PanelHit::Divider)
         {
             CursorIcon::RowResize
+        } else if let Some(dock) = self.debug_splitter_at(x, y) {
+            if dock == crate::app::native_debug::layout::DebugDock::BottomPanel {
+                CursorIcon::ColResize
+            } else {
+                CursorIcon::RowResize
+            }
         } else if let (Drag::TerminalDivider { dock, .. }, _) | (_, Hover::TerminalDivider(dock)) =
             (&self.pointer.drag, &self.pointer.hover)
         {
@@ -235,24 +253,49 @@ impl App {
             } else {
                 CursorIcon::ColResize
             }
-        } else if matches!(
-            self.pointer.drag,
-            Drag::Splitter { .. }
-                | Drag::LogDivider { .. }
-                | Drag::LogBranches { .. }
-                | Drag::DiffFiles { .. }
-                | Drag::LogColumn { .. }
-                | Drag::LogRefsColumn { .. }
-        ) || matches!(
-            self.pointer.hover,
-            Hover::Splitter
-                | Hover::Log(crate::app::git::log::LogTarget::Divider)
-                | Hover::Log(crate::app::git::log::LogTarget::BranchesEdge)
-                | Hover::Log(crate::app::git::log::LogTarget::AuthorEdge)
-                | Hover::Log(crate::app::git::log::LogTarget::RefsEdge)
-                | Hover::Diff(crate::app::DiffTarget::FilesEdge | crate::app::DiffTarget::Split)
-        ) {
+        } else if self.session_divider_active()
+            || matches!(
+                self.pointer.drag,
+                Drag::Splitter { .. }
+                    | Drag::LogDivider { .. }
+                    | Drag::LogBranches { .. }
+                    | Drag::DiffFiles { .. }
+                    | Drag::LogColumn { .. }
+                    | Drag::LogRefsColumn { .. }
+            )
+            || matches!(
+                self.pointer.hover,
+                Hover::Splitter
+                    | Hover::Log(crate::app::git::log::LogTarget::Divider)
+                    | Hover::Log(crate::app::git::log::LogTarget::BranchesEdge)
+                    | Hover::Log(crate::app::git::log::LogTarget::AuthorEdge)
+                    | Hover::Log(crate::app::git::log::LogTarget::RefsEdge)
+                    | Hover::Diff(
+                        crate::app::DiffTarget::FilesEdge | crate::app::DiffTarget::Split
+                    )
+            )
+        {
             CursorIcon::ColResize
+        } else if self.pointer.drag == Drag::AgentText
+            || (self.pointer.drag == Drag::Field && self.agent_focused())
+        {
+            CursorIcon::Text
+        } else if matches!(self.pointer.drag, Drag::AgentQueue { .. }) {
+            CursorIcon::Grabbing
+        } else if let Hover::Agent(hit) = self.pointer.hover {
+            match hit {
+                AgentHit::Tray(i)
+                    if matches!(
+                        self.conversation.tray.hits.get(i),
+                        Some((_, crate::app::conversation::tray::Action::Move(_)))
+                    ) =>
+                {
+                    CursorIcon::Grab
+                }
+                AgentHit::Blank | AgentHit::Dismiss => CursorIcon::Default,
+                AgentHit::Input | AgentHit::Text => CursorIcon::Text,
+                _ => CursorIcon::Pointer,
+            }
         } else if matches!(
             self.pointer.hover,
             Hover::Log(
@@ -262,7 +305,9 @@ impl App {
                     | crate::app::git::log::LogTarget::CopyRef(_)
                     | crate::app::git::log::LogTarget::ToggleBranches
             ) | Hover::TerminalBlock(_)
-                | Hover::Diff(crate::app::DiffTarget::Sticky(..))
+                | Hover::Diff(
+                    crate::app::DiffTarget::Sticky(..) | crate::app::DiffTarget::ImageZoom
+                )
                 | Hover::MarkdownLink(_)
                 | Hover::MarkdownInsert(..)
                 | Hover::MarkdownToc(

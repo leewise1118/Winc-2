@@ -1,6 +1,42 @@
-//! 按语言给出命令的设置：格式化与修复命令（每种语言一条），语言服务器命令（每种语言一条或多条）。
+//! 按语言给出命令的设置：格式化与修复命令（每种语言一条），语言服务器命令（每种语言一条或多条），
+//! 以及调试适配器命令（每个适配器一条）。
 
 use super::*;
+
+/// 「调试」一节的设置。
+pub(super) const DEBUG: &[Field] = &[
+    bool_field!("enabled", debug_enabled),
+    string_field!("lldbDapPath", lldb_dap_path),
+    string_field!("codelldbPath", codelldb_path),
+    bool_field!("mcpEnabled", debug_mcp_enabled),
+    Field {
+        key: "mcpPort",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.debug_mcp_port =
+                read_number(value, name, 1.0..=65535.0, "port", problems)
+                    .map(|p| p.round() as u16);
+        },
+        write: |config| config.debug_mcp_port.map(|p| number(f32::from(p))),
+    },
+    Field {
+        key: "adapters",
+        hint: Hint::Object,
+        read: |config, value, name, problems| {
+            let Some(adapters) = value.as_object() else {
+                problems.push(t!("config-not-object", name = name));
+                return;
+            };
+            for (adapter, command) in adapters {
+                let name = format!("{name}.{adapter}");
+                if let Some(command) = read_string(command, &name, &mut problems.key(adapter)) {
+                    config.debug_adapters.insert(adapter.clone(), command);
+                }
+            }
+        },
+        write: |config| commands_json(&config.debug_adapters),
+    },
+];
 
 /// 把「语言 → 命令」的对象（`format.commands`、`format.fixCommands`）读入 `out`，无法理解的地方
 /// 记入 `problems`，文案中用 `name` 指代这一项。

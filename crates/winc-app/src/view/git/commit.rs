@@ -23,6 +23,7 @@ use crate::app::{
     MESSAGE_PAD, PeekView, StashLine, SyncState, WorktreeLine,
 };
 use crate::icons::Direction;
+use crate::view::workspace::diagnostics::draw_diag_wave;
 use crate::view::workspace::sidebar::{
     BADGE_CENTER, BADGE_ROOM, CHAIN_FOLD, CHAIN_GAP, CHAIN_SEPARATOR, FADE_FROM, NAME_FADE,
     fold_chain, git_color, retracting_color,
@@ -158,7 +159,7 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
     if let Some(rows) = app.history_rows_area() {
         let scroll = drawn_scroll(app.git.commit.history.scroll);
         let content = app.history_max_scroll() + rows.h;
-        let track = rows.intersect(app.sidebar_view_rect(crate::layout::SidebarView::Commit));
+        let track = rows.intersect(app.sidebar_view_rect(winc_layout::SidebarView::Commit));
         draw_scrollbar(
             app,
             frame,
@@ -205,7 +206,7 @@ fn draw_empty(
     let bottom = draw_empty_state(
         app,
         frame,
-        (list, sidebar_span(app.sidebar_view_rect(crate::layout::SidebarView::Commit))),
+        (list, sidebar_span(app.sidebar_view_rect(winc_layout::SidebarView::Commit))),
         t!("git-commit-view-empty"),
         detail.as_deref(),
     );
@@ -253,7 +254,7 @@ fn draw_no_repository(
     let list = parts.list;
     let detail = t!("git-no-repository-detail");
     let title = t!("git-not-a-repository");
-    let mut top = draw_empty_state(app, frame, (list, sidebar_span(app.sidebar_view_rect(crate::layout::SidebarView::Commit))), title, Some(detail));
+    let mut top = draw_empty_state(app, frame, (list, sidebar_span(app.sidebar_view_rect(winc_layout::SidebarView::Commit))), title, Some(detail));
     let buttons = [
         (
             CommitTarget::InitRepository,
@@ -396,11 +397,11 @@ fn draw_list(
         // 当前仓库的改动列表在动画中的高度：各个仓库一节的底按它先铺好。
         let scroll = drawn_scroll(app.commit_block_scroll());
         let (after, _) =
-            crate::layout::tree_row_slot(list, scroll, motion.rows.len(), Some(block), hidden);
+            winc_layout::tree_row_slot(list, scroll, motion.rows.len(), Some(block), hidden);
         let height = after.y - (list.y - scroll);
         draw_sections(app, frame, list, height);
         for v in 0..motion.rows.len() {
-            let (rect, clip) = crate::layout::tree_row_slot(list, scroll, v, Some(block), hidden);
+            let (rect, clip) = winc_layout::tree_row_slot(list, scroll, v, Some(block), hidden);
             let clip = clip.intersect(list);
             if clip.h <= 0.0 || rect.bottom() < list.y || rect.y > list.bottom() {
                 continue;
@@ -686,7 +687,7 @@ fn draw_list_fade(app: &App, frame: &mut Frame<'_>, list: Rect, rest: f32) {
     }
     let edge = Rect::new(list.x, list.bottom() - TAB_FADE, list.w, TAB_FADE);
     let color = app.palette.sidebar_bg;
-    frame.within(list.intersect(app.sidebar_view_rect(crate::layout::SidebarView::Commit)), |frame| {
+    frame.within(list.intersect(app.sidebar_view_rect(winc_layout::SidebarView::Commit)), |frame| {
         frame.with_opacity(strength, |frame| fade_up(app, frame, edge, color));
     });
 }
@@ -873,7 +874,7 @@ impl LineStatLayout {
 /// 箭头和图标之间多一列勾选框：勾选框的中心在箭头右边 `CHECK`，图标从勾选框中心往右
 /// `ICON` 开始。间距均取自调参。
 const ARROW: f32 = 10.0;
-const INDENT: f32 = crate::theme::TREE_INDENT;
+const INDENT: f32 = winc_theme::TREE_INDENT;
 const CHECK: f32 = 16.0;
 const ICON: f32 = 12.0;
 const LABEL_GAP: f32 = 5.0;
@@ -901,7 +902,7 @@ fn draw_compose(
     wrap: AreaWrap,
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) -> Option<Rect> {
-    let panel = app.sidebar_view_rect(crate::layout::SidebarView::Commit);
+    let panel = app.sidebar_view_rect(winc_layout::SidebarView::Commit);
     let mut leaving = Vec::new();
     let hits = if app.commit_compose_shown() {
         hits
@@ -921,7 +922,7 @@ fn draw_card(
 ) -> Option<Rect> {
     let card = parts.card?;
     let p = &*app.palette;
-    let panel = app.sidebar_view_rect(crate::layout::SidebarView::Commit);
+    let panel = app.sidebar_view_rect(winc_layout::SidebarView::Commit);
     let focused = app.focus == Focus::CommitMessage;
     field_box(app, frame, card, p.sidebar_bg, focused, false);
     // 框高过渡途中文字按过渡结束后的高度排版，只绘制在当前的框内，行的位置和滚动量不随框高变化。
@@ -1140,13 +1141,14 @@ fn amend_text(app: &App) -> String {
     }
 }
 
-/// 文件名的颜色：正文色，删掉的用次要色。
-fn file_color(change: Change, p: &Palette) -> Color {
-    if change == Change::Deleted {
-        p.text_muted
-    } else {
-        p.text
+/// 部分暂存的文件会出现两次。文件名、状态字母和悬停展开的长文件名都取所在行的状态。
+fn file_change(entry: &Entry, staged: Option<bool>) -> Change {
+    match staged {
+        Some(true) => entry.staged,
+        Some(false) => entry.unstaged,
+        None => None,
     }
+    .unwrap_or_else(|| entry.shown())
 }
 
 /// 改动列表中一行文件名的位置与内容。
@@ -1214,14 +1216,18 @@ fn row_text(
                 .and_then(|p| p.strip_prefix(root).ok())
                 .filter(|p| app.git.commit.flat() && !p.as_os_str().is_empty())
                 .map(|p| p.to_string_lossy().into_owned());
-            let change = entry.shown();
+            let side = app
+                .git
+                .commit
+                .staging()
+                .then(|| rows.group_of(row) == Some(CommitGroup::Staged));
             let selected = app.commit_file_row_selected(rows, row, *index, entry);
             Some(RowText {
                 offset: offset(file_column(app, *depth)),
                 name,
                 dir,
                 folder: false,
-                color: file_color(change, p),
+                color: git_color(p, file_change(entry, side)),
                 shade: row_color(p, selected, app.focus == Focus::CommitList, true),
             })
         }

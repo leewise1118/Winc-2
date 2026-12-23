@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::workspace::files::Pick;
-use crate::keymap::Action;
+use winc_keymap::Action;
 
 /// 返回用 `dir` 下的 `config.json` 作为配置文件的窗口。
 fn app_with_config(dir: &Path) -> App {
@@ -13,12 +13,62 @@ fn app_with_config(dir: &Path) -> App {
 
 /// 导入后立即改用文件中的设置和快捷键，原配置另存为备份；之后在设置页中的修改写在导入的配置上。
 #[test]
+fn agent_settings_manage_local_services() {
+    use winc_layout::{Acp, SettingsPage};
+    let dir = search_folder("agent-services");
+    let mut app = app_with_config(&dir);
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Ai);
+    let action = |app: &mut App, a| {
+        let s = Setting::Acp(a);
+        app.settings.selected = s;
+        app.settings_scroll_into_view();
+        assert!(app.settings_layout().row(s).is_some(), "{a:?}");
+        app.settings_open_menu(s);
+    };
+    let enter = |app: &mut App, value: &str| {
+        app.settings
+            .editing
+            .as_mut()
+            .expect("editing")
+            .1
+            .set_text(value);
+        app.settings_commit_field();
+    };
+    action(&mut app, Acp::New);
+    enter(&mut app, "sample");
+    action(&mut app, Acp::Command);
+    enter(&mut app, "node");
+    action(&mut app, Acp::AddArg);
+    enter(&mut app, "C:/Program Files/agent.js");
+    action(&mut app, Acp::AddEnv);
+    enter(&mut app, "TEST=a=b");
+    assert!(!app.acp_display(Acp::Env(0)).unwrap().contains("a=b"));
+    action(&mut app, Acp::Default);
+    assert_eq!(app.config.agent_default_profile.as_deref(), Some("sample"));
+    assert_eq!(
+        app.config.agent_profiles["sample"].args,
+        ["C:/Program Files/agent.js"]
+    );
+    assert_eq!(app.config.agent_profiles["sample"].env["TEST"], "a=b");
+    assert!(
+        std::fs::read_to_string(dir.join("config.json"))
+            .unwrap()
+            .contains("sample")
+    );
+    action(&mut app, Acp::Edit("sample", true));
+    action(&mut app, Acp::Delete);
+    assert!(app.config.agent_profiles.contains_key("sample"));
+    action(&mut app, Acp::Confirm);
+    assert!(app.config.agent_profiles.is_empty());
+}
+#[test]
 fn imported_settings_replace_the_current_ones() {
     let dir = search_folder("settings-transfer-import");
     let mut app = app_with_config(&dir);
     app.settings_toggle(Setting::WordWrap);
     let old = std::fs::read_to_string(dir.join("config.json")).unwrap();
-    let paste = crate::keymap::shortcut(Action::Paste);
+    let paste = winc_keymap::shortcut(Action::Paste);
     let from = dir.join("settings.json");
     let text = r#"{
   // 换一台设备上的设置
@@ -32,7 +82,7 @@ fn imported_settings_replace_the_current_ones() {
     assert_eq!(app.config.editor_size, Some(18.0));
     assert_eq!(app.config.word_wrap, None);
     assert_eq!(app.fonts.code, 18.0);
-    assert_ne!(crate::keymap::shortcut(Action::Paste), paste);
+    assert_ne!(winc_keymap::shortcut(Action::Paste), paste);
     assert_eq!(
         std::fs::read_to_string(dir.join("config.json")).unwrap(),
         text

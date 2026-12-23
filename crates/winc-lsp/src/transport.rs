@@ -22,7 +22,7 @@ const MAX_MESSAGE: u64 = 64 << 20;
 const RETAINED_BODY: usize = 64 << 10;
 
 /// 读取一帧的结果。
-pub(crate) enum Frame {
+pub enum Frame {
     /// `body` 中是一条完整的正文。
     Message,
     /// 正文超过上限，已读出并丢弃。值为声明的正文长度（字节）。
@@ -39,7 +39,7 @@ pub(crate) enum Frame {
 /// # Errors
 ///
 /// 读取失败、报头无效或帧未读完时返回错误。
-pub(crate) fn read(reader: &mut impl BufRead, body: &mut Vec<u8>) -> io::Result<Frame> {
+pub fn read(reader: &mut impl BufRead, body: &mut Vec<u8>) -> io::Result<Frame> {
     read_limited(reader, body, MAX_MESSAGE)
 }
 
@@ -119,7 +119,7 @@ fn invalid(message: &str) -> io::Error {
 /// # Errors
 ///
 /// 写入或刷新失败时返回管道错误。
-pub(crate) fn write(writer: &mut impl Write, body: &str) -> io::Result<()> {
+pub fn write(writer: &mut impl Write, body: &str) -> io::Result<()> {
     write!(writer, "Content-Length: {}\r\n\r\n", body.len())?;
     writer.write_all(body.as_bytes())?;
     writer.flush()
@@ -143,6 +143,8 @@ pub struct Setup {
     /// 初始化请求中告知服务器的客户端进程号（`processId`）。服务器在其他主机或其他进程号空间中
     /// 运行时为 `None`：服务器在它所在的系统中查不到这个进程号，会认为客户端已退出而自行结束。
     pub process_id: Option<u32>,
+    /// 初始化握手的最长等待时间；为 `None` 时使用默认 15 秒。
+    pub initialize_timeout: Option<std::time::Duration>,
 }
 
 impl Setup {
@@ -157,6 +159,7 @@ impl Setup {
             settings: None,
             watch: true,
             process_id: Some(std::process::id()),
+            initialize_timeout: None,
         })
     }
 }
@@ -268,6 +271,24 @@ impl Process {
             #[cfg(windows)]
             job,
         ))
+    }
+
+    /// 取出三个管道，与进程一起作为已启动的服务器。
+    ///
+    /// # Errors
+    ///
+    /// 进程缺少某个管道时返回错误。
+    pub fn piped(mut self) -> io::Result<Spawned> {
+        let missing = |name: &str| io::Error::other(format!("Missing server {name}"));
+        let stdin = self.0.stdin.take().ok_or_else(|| missing("stdin"))?;
+        let stdout = self.0.stdout.take().ok_or_else(|| missing("stdout"))?;
+        let stderr = self.0.stderr.take().ok_or_else(|| missing("stderr"))?;
+        Ok(Spawned {
+            stdin: Box::new(stdin),
+            stdout: Box::new(stdout),
+            stderr: Box::new(stderr),
+            control: Box::new(self),
+        })
     }
 
     /// 终止服务器及其派生的进程。服务器已退出时，只结束仍在运行的派生进程。

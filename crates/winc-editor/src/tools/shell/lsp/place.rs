@@ -16,6 +16,7 @@ use winc_lsp::{Control, Exit, Launch, Spawned};
 
 use super::{
     Error, ErrorKind, LspCheck, Resolved, Shell, VersionCheck, names_a_path, split_command,
+    typescript,
 };
 use crate::tools::{remote_env, wsl};
 
@@ -40,6 +41,133 @@ impl LspPlace {
         } else {
             Self::Local
         }
+    }
+
+    /// Only send a breakpoint to an adapter running on the same host.
+    #[must_use]
+    pub fn debug_native_path(&self, path: &Path) -> Option<String> {
+        match (self, Self::of(path)) {
+            (Self::Local, Self::Local) if !winc_backend::is_remote(path) => {
+                path.to_str().map(str::to_owned)
+            }
+            (Self::Wsl(root), Self::Wsl(file))
+                if root.distro.eq_ignore_ascii_case(&file.distro) =>
+            {
+                Some(file.path)
+            }
+            (Self::Remote(root), Self::Remote(file)) if root.target == file.target => {
+                if remote_env::on_windows(&root.target) {
+                    host_path::windows_text(&file.path)
+                } else {
+                    String::from_utf8(file.path).ok()
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Return a source on the adapter's host. Relative remote sources belong
+    /// to the workspace, never to the desktop process's working directory.
+    #[must_use]
+    pub fn debug_local_path(&self, source: &str) -> Option<PathBuf> {
+        if source.is_empty() || source.contains('\0') {
+            return None;
+        }
+        match self {
+            Self::Local => {
+                let path = Path::new(source);
+                self.debug_native_path(path)?;
+                Some(path.to_owned())
+            }
+            Self::Wsl(at) => {
+                if source.contains('\\') || winc_backend::names_host(source) {
+                    return None;
+                }
+                let base = if source.starts_with('/') {
+                    ""
+                } else {
+                    &at.path
+                };
+                let mut parts = Vec::new();
+                for part in base.split('/').chain(source.split('/')) {
+                    match part {
+                        "" | "." => {}
+                        ".." => {
+                            parts.pop();
+                        }
+                        _ => parts.push(part),
+                    }
+                }
+                Some(at.windows_path(&parts.join("/")))
+            }
+            Self::Remote(at) => {
+                let root = winc_backend::virtual_path(&at.target, &at.path);
+                if remote_env::on_windows(&at.target) {
+                    if let Some(wire) = host_path::from_windows_text(source) {
+                        return winc_backend::resolve(&root, std::str::from_utf8(&wire).ok()?);
+                    }
+                    return winc_backend::resolve(&root, &source.replace('\\', "/"));
+                }
+                winc_backend::resolve(&root, source)
+            }
+        }
+    }
+
+    /// Resolve the adapter on the target before recording approval. Only
+    /// absolute overrides or a single executable name are accepted.
+    ///
+    /// # Errors
+    /// Missing tools, invalid overrides or a disconnected host.
+    pub fn debug_adapter(&self, configured: Option<&str>) -> io::Result<PathBuf> {
+        if matches!(self, Self::Local) {
+            return winc_config::find_lldb_dap(configured).ok_or_else(|| self.missing("lldb-dap"));
+        }
+        let windows = matches!(self, Self::Remote(at) if remote_env::on_windows(&at.target));
+        let configured = configured.filter(|s| !s.trim().is_empty());
+        let names = match configured {
+            Some(name) if name.starts_with('/') && !name.starts_with("//") && !windows => {
+                return Ok(PathBuf::from(name));
+            }
+            Some(name) if windows && host_path::from_windows_text(name).is_some() => {
+                return Ok(PathBuf::from(name));
+            }
+            Some(name)
+                if !name.contains(['/', '\\', ':', '\0']) && !name.starts_with(['-', '.']) =>
+            {
+                vec![name.to_owned()]
+            }
+            // A user may have selected a local Windows binary in global settings.
+            Some(name) if !windows && host_path::from_windows_text(name).is_some() => {
+                if let Self::Wsl(at) = self
+                    && let Some(tool) = wsl::locate_here(Path::new(name))
+                    && at.distro.eq_ignore_ascii_case(&tool.distro)
+                {
+                    return Ok(PathBuf::from(tool.path));
+                }
+                vec!["lldb-dap".into(), "lldb-vscode".into()]
+            }
+            None => vec!["lldb-dap".into(), "lldb-vscode".into()],
+            Some(_) => {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "Expected an absolute adapter path or executable name on the debug host",
+                ));
+            }
+        };
+        let found = match self {
+            Self::Wsl(at) => {
+                let path = wsl::login_path(&at.distro);
+                wsl::find_programs(&at.distro, path.as_deref(), &names)
+            }
+            Self::Remote(at) => remote_env::find_programs(&at.target, &names),
+            Self::Local => unreachable!(),
+        }
+        .ok_or_else(|| Error::other(t!("lsp-host-unavailable")))?;
+        found
+            .into_iter()
+            .flatten()
+            .next()
+            .ok_or_else(|| self.missing(&names.join(", ")))
     }
 
     /// 是否由客户端监视文件：只在本机。发行版和远端的文件经文件共享或连接访问，变化通知不一定
@@ -123,7 +251,7 @@ pub fn lsp_path(root: &Path, uri: &str) -> Option<PathBuf> {
         LspPlace::Local => winc_lsp::file_path(uri),
         LspPlace::Wsl(at) => {
             let path = String::from_utf8(winc_lsp::uri_path(uri)?).ok()?;
-            Some(wsl::from_distro(&at.distro, PathBuf::from(path)))
+            Some(at.windows_path(&path))
         }
         LspPlace::Remote(at) => {
             let path = winc_lsp::uri_path(uri)?;
@@ -137,7 +265,14 @@ pub fn lsp_path(root: &Path, uri: &str) -> Option<PathBuf> {
 pub fn lsp_local_path(root: &Path, native: &Path) -> PathBuf {
     match LspPlace::of(root) {
         LspPlace::Local => native.to_path_buf(),
-        LspPlace::Wsl(at) => wsl::from_distro(&at.distro, native.to_path_buf()),
+        LspPlace::Wsl(at) => {
+            let path = native.to_string_lossy();
+            if path.starts_with('/') {
+                at.windows_path(&path)
+            } else {
+                native.to_path_buf()
+            }
+        }
         LspPlace::Remote(at) => {
             let bytes = native.as_os_str().as_encoded_bytes();
             winc_backend::virtual_path(&at.target, bytes)
@@ -155,7 +290,8 @@ impl Shell {
     /// 时按内置顺序查找参与自动选择的服务器。返回程序在那台主机上的路径和参数。
     ///
     /// 本机按格式化工具的登录环境查找（见 [`Shell::lsp_command`]）；发行版和远端按用户登录 shell
-    /// 的 `PATH` 查找。要等待查询，应在后台线程调用。
+    /// 的 `PATH` 查找。未配置命令时三处的选取规则相同：typescript-language-server 找不到
+    /// `tsserver.js` 时跳过，改用 TypeScript 7 的原生服务器。要等待查询，应在后台线程调用。
     ///
     /// # Errors
     ///
@@ -312,9 +448,16 @@ fn local_bin_program(
 /// 那台主机无法查询（连接中断、超时，或取不到主目录）时返回 `Ok(None)`。要等待查询，应在后台
 /// 线程调用。
 ///
+/// 未配置命令时的选取规则同本机（见 [`Shell::lsp_program`]）：依次取第一个已安装、能够使用且
+/// 不在 `failed` 中的候选，候选为参与自动选择的服务器，其后是 TypeScript 7 的原生服务器。
+/// typescript-language-server 找不到 `tsserver.js` 时跳过，原生服务器只接受确认属于 TypeScript
+/// 7 的程序，项目安装的优先于 `PATH` 中的。能否使用要逐个到那台主机上检查，按顺序检查到第一个
+/// 可用的为止。
+///
 /// # Errors
 ///
-/// 命令无法解析，或查询后确认找不到程序时返回错误，说明按当前界面语言写出。
+/// 命令无法解析，或查询后确认找不到程序时返回错误，说明按当前界面语言写出。跳过了
+/// typescript-language-server 且没有别的可用服务器时返回 [`ErrorKind::Unsupported`]。
 fn resolve_at(
     place: &LspPlace,
     root: &Path,
@@ -343,6 +486,7 @@ fn resolve_at(
             }]
         }
         None => (winc_lsp::auto_servers(language))
+            .chain(native_server(language))
             .map(|server| Resolved {
                 program: PathBuf::from(server.name),
                 args: server.args.iter().map(|&arg| arg.to_owned()).collect(),
@@ -386,6 +530,10 @@ fn resolve_at(
     let Some(found) = found else {
         return Ok(None);
     };
+    if configured.is_none() {
+        let candidates = found.into_iter().zip(candidates);
+        return pick_auto(place, root, candidates, failed, &names).map(Some);
+    }
     let installed: Vec<Resolved> = (found.into_iter().zip(candidates))
         .filter_map(|(program, candidate)| {
             Some(Resolved {
@@ -401,6 +549,61 @@ fn resolve_at(
     (installed.into_iter().nth(at))
         .map(Some)
         .ok_or_else(|| place.missing(&names.join(", ")))
+}
+
+/// 返回 `language` 的 TypeScript 7 原生服务器，该语言没有时为 `None`。
+fn native_server(language: &str) -> Option<&'static winc_lsp::Server> {
+    winc_lsp::servers_for(language).find(|server| server.name == winc_lsp::TYPESCRIPT_NATIVE)
+}
+
+/// 从按优先顺序排列的候选 `candidates`（附查找到的程序）中选出自动选择的服务器，规则见
+/// [`resolve_at`]。`names` 为各候选的程序名，用于说明找不到的程序。
+///
+/// 按顺序检查，取第一个可用且不在 `failed` 中的候选。可用的候选都在 `failed` 中时取其中的
+/// 第一个。
+fn pick_auto(
+    place: &LspPlace,
+    root: &Path,
+    candidates: impl Iterator<Item = (Option<PathBuf>, Resolved)>,
+    failed: &[PathBuf],
+    names: &[String],
+) -> io::Result<Resolved> {
+    let (mut skipped, mut first_failed) = (false, None);
+    for (program, candidate) in candidates {
+        let name = candidate.server.map_or("", |server| server.name);
+        let local = |program: &Path| lsp_local_path(root, program);
+        let program = match name {
+            winc_lsp::TYPESCRIPT_NATIVE => {
+                let project = local_bin_program(
+                    root,
+                    winc_lsp::TYPESCRIPT_NATIVE,
+                    &["node_modules/.bin".to_owned()],
+                )
+                .map(|(program, _)| program);
+                let native = |program: &PathBuf| typescript::is_native(&local(program));
+                project.filter(native).or_else(|| program.filter(native))
+            }
+            winc_lsp::TYPESCRIPT_SERVER => program.filter(|program| {
+                let usable = typescript::tsserver_usable(root, &local(program));
+                skipped |= !usable;
+                usable
+            }),
+            _ => program,
+        };
+        let Some(program) = program else { continue };
+        let candidate = Resolved {
+            program,
+            ..candidate
+        };
+        if !failed.contains(&candidate.program) {
+            return Ok(candidate);
+        }
+        first_failed.get_or_insert(candidate);
+    }
+    first_failed.ok_or_else(|| match skipped {
+        true => Error::new(ErrorKind::Unsupported, t!("lsp-typescript-no-tsserver")),
+        false => place.missing(&names.join(", ")),
+    })
 }
 
 /// 检查发行版或远端主机 `place`（项目根目录 `root` 所在）上 `language` 的服务器命令，见
@@ -613,5 +816,77 @@ impl Control for RemoteControl {
     fn kill(&mut self) {
         self.stopper.stop();
         self.exited.set(None);
+    }
+}
+
+#[cfg(test)]
+mod debug_paths {
+    use super::*;
+
+    #[test]
+    fn debug_remote_sources_are_scoped_to_the_connection() {
+        let host = winc_backend::Target::new("sample").unwrap();
+        let root = winc_backend::virtual_path(&host, b"/home/one");
+        let place = LspPlace::of(&root);
+        let source = winc_backend::virtual_path(&host, b"/home/one/src/my file.cpp");
+        assert_eq!(
+            place.debug_native_path(&source).as_deref(),
+            Some("/home/one/src/my file.cpp")
+        );
+        assert_eq!(
+            place.debug_local_path("./obj/../src/my file.cpp"),
+            Some(source.clone())
+        );
+        assert_eq!(
+            place.debug_local_path("/home/one/src/my file.cpp"),
+            Some(source)
+        );
+        assert!(place.debug_native_path(Path::new("local.cpp")).is_none());
+        let other = winc_backend::Target::new("other").unwrap();
+        assert!(
+            place
+                .debug_native_path(&winc_backend::virtual_path(&other, b"/src"))
+                .is_none()
+        );
+        assert_eq!(
+            place
+                .debug_adapter(Some("/opt/llvm tools/lldb-dap"))
+                .unwrap(),
+            Path::new("/opt/llvm tools/lldb-dap")
+        );
+        assert!(place.debug_adapter(Some("./lldb-dap")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wsl_debug_roundtrip_preserves_the_original_unc_host() {
+        for prefix in [
+            r"\\wsl.localhost\Ubuntu",
+            r"\\WSL$\Ubuntu",
+            r"\\?\UNC\WSL$\Ubuntu",
+        ] {
+            let root = Path::new(prefix);
+            let source = root.join(r"home\dev\project\src\main.cpp");
+            let place = LspPlace::of(root);
+            assert_eq!(
+                place
+                    .debug_local_path("home/dev/project/src/main.cpp")
+                    .unwrap(),
+                source
+            );
+            assert!(
+                place
+                    .debug_native_path(Path::new(r"\\wsl$\Debian\main.cpp"))
+                    .is_none()
+            );
+            assert_eq!(
+                place.debug_adapter(Some("/usr/bin/lldb-dap")).unwrap(),
+                Path::new("/usr/bin/lldb-dap")
+            );
+            let raw = lsp_native_path(&source);
+            assert_eq!(raw, "/home/dev/project/src/main.cpp");
+            assert_eq!(lsp_local_path(root, Path::new(&raw)), source);
+            assert_eq!(lsp_path(root, &lsp_uri(&source).unwrap()).unwrap(), source);
+        }
     }
 }

@@ -1,11 +1,12 @@
 //! 「AI」页的请求头：每个请求头一行，右侧填写值；末尾的「添加请求头…」按「名称: 值」添加。
 
 use super::*;
-use crate::layout::kept;
+use winc_layout::kept;
 
 impl App {
     /// 按配置重新列出请求头：打开设置、配置文件改动和提交请求头之后调用。
     pub(in crate::app) fn refresh_ai_header_rows(&mut self) {
+        self.refresh_acp();
         let names = self.config.ai_headers.keys().map(|name| kept(name));
         self.settings.listed.ai_headers = names.collect();
     }

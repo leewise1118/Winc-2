@@ -46,8 +46,7 @@ impl App {
         if let Some(group) = self.terminal_drop_group(x, y) {
             return DropZone::Terminal(group);
         }
-        let on_tree =
-            self.sidebar_view_shown(SidebarView::Files);
+        let on_tree = self.sidebar_view_shown(SidebarView::Files);
         match on_tree.then(|| self.tree_dir_at(x, y)).flatten() {
             Some(dir) => DropZone::Tree(dir),
             None => DropZone::Open((self.pane_drop_at((x, y))).map(|(pane, edge)| PaneDrop {
@@ -178,6 +177,18 @@ impl App {
     ///
     /// 可以加为附加目录的目录先按设置询问或添加（见 [`App::drop_folder`]）。
     pub(in crate::app) fn drop_file_at(&mut self, path: &Path, x: f32, y: f32) {
+        if matches!(
+            self.hover_at(x, y),
+            Hover::Agent(crate::app::workspace::AgentHit::Input)
+        ) && self.attach_agent_image(path)
+        {
+            self.set_focus(if self.agent_in_editor() {
+                Focus::Editor
+            } else {
+                Focus::Agent
+            });
+            return;
+        }
         let into = match self.drop_zone(x, y) {
             DropZone::Tree(dir) => Some(dir),
             DropZone::Terminal(group) => {

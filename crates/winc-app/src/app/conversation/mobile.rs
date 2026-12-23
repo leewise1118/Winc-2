@@ -49,6 +49,9 @@ fn panel_draft_and_permission() {
     c.chips.push(Chip {
         path: temp.path().join("local-only"),
         range: Some(1..3),
+        lines: None,
+        snippet: None,
+        png: None,
     });
     c.extra.push("desktop only".into());
     let text = "检查失败用例";
@@ -72,6 +75,11 @@ fn panel_draft_and_permission() {
 impl Conversation {
     pub(super) fn submit_blocks(&mut self, blocks: Vec<String>, text: &str, mobile: bool) -> bool {
         if self.busy
+            || self.stopping
+            || self.controls.pending.is_some()
+            || !self.queue.is_empty()
+            || !self.pending.is_empty()
+            || self.steering.is_some()
             || self.failed
             || self.controls.readonly
             || self.session.is_none()
@@ -91,11 +99,18 @@ impl Conversation {
         } else {
             text.into()
         };
+        self.active_reply = None;
+        self.turn_start = self.messages.len();
+        self.turn_clock = Some(std::time::Instant::now());
+        self.activity_time = super::history::now_micros();
+        self.archived = false;
+        self.followed = None;
+        self.transcript.scroll = None;
         self.messages.push((true, body));
         self.busy = true;
         self.streaming = false;
         self.stopping = false;
-        self.status = "Generating…".into();
+        self.status = winc_i18n::t!("workspace-agent-generating").into();
         true
     }
     fn with_turn(&mut self, apply: impl FnOnce(&mut winc_bridge::session::Session, &str)) {
@@ -290,8 +305,12 @@ impl App {
             for row in cancelled {
                 c.mobile_permission(row, false);
             }
-            if refresh {
-                c.mobile_menu()
+            if refresh
+                && matches!(c.controls.popup.first(), Some((_, Choice::Mobile(Item::Close))))
+            {
+                c.mobile_menu();
+                c.controls.refresh_menu = true;
+                self.refresh_agent_menu();
             }
         }
         self.request_redraw();

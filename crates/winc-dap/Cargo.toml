@@ -1,0 +1,16 @@
+[package]
+name = "winc-dap"
+description = "调试适配器客户端：进程控制、异步请求与事件分发。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+winc-config.workspace = true
+winc-lsp.workspace = true
+
+[lints]
+workspace = true

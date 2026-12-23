@@ -3,7 +3,7 @@
 use super::*;
 use winc_config::TerminalRightClick;
 
-use crate::keymap::latin;
+use winc_keymap::latin;
 
 impl App {
     /// 把字节写给正在看的标签里的程序：回到最新的输出；程序的输出到了下一帧马上能发，不等这一帧
@@ -44,11 +44,15 @@ impl App {
     /// 一次空的粘贴。
     pub(in crate::app) fn terminal_paste(&mut self) {
         let text = self.clipboard_text().unwrap_or_default();
-        let Some(tab) = self.terminal.tab().map(|t| (t.id, t.modes, t.cwd.clone())) else {
+        let Some(tab) = self
+            .terminal
+            .input_tab()
+            .map(|t| (t.id, t.modes, t.cwd.clone()))
+        else {
             return;
         };
         let (id, modes, cwd) = tab;
-        if self.paste_files_or_image(id, &cwd, text.is_empty()) {
+        if !self.terminal.debug_focused && self.paste_files_or_image(id, &cwd, text.is_empty()) {
             return;
         }
         if input::paste_needs_confirm(&text, modes) {
@@ -67,12 +71,21 @@ impl App {
 
     /// 把 `text` 粘贴到标签 `id`；该标签已不是当前标签（确认期间切换或关闭了）时不粘贴。
     pub(crate) fn confirmed_terminal_paste(&mut self, id: u16, text: String) {
-        let Some(modes) = self.terminal.tab().filter(|t| t.id == id).map(|t| t.modes) else {
+        let Some(modes) = self
+            .terminal
+            .input_tab()
+            .filter(|t| t.id == id)
+            .map(|t| t.modes)
+        else {
             return;
         };
         let mut bytes = Vec::new();
         input::paste(&text, modes, &mut bytes);
-        self.terminal_input(bytes);
+        if self.terminal.debug_focused {
+            self.debug_input(&bytes);
+        } else {
+            self.terminal_input(bytes);
+        }
     }
 
     /// 复制选区；`clear` 为真时复制后清除选区。
@@ -134,6 +147,10 @@ impl App {
 
     /// 输入法提交的文字。
     pub(in crate::app) fn terminal_commit(&mut self, text: &str) {
+        if self.terminal.debug_focused {
+            self.debug_input(text.as_bytes());
+            return;
+        }
         self.clear_terminal_selection();
         self.terminal_input(text.as_bytes().to_vec());
     }
@@ -164,11 +181,11 @@ impl App {
         let Some((track, _, content)) = self.terminal_scrollbar() else {
             return;
         };
-        let Some(thumb) = crate::layout::scrollbar_thumb(track, 0.0, content) else {
+        let Some(thumb) = winc_layout::scrollbar_thumb(track, 0.0, content) else {
             return;
         };
         let max = content - track.h;
-        let top = crate::layout::scroll_for_thumb(track.y, track.h, thumb.h, y, grab, max);
+        let top = winc_layout::scroll_for_thumb(track.y, track.h, thumb.h, y, grab, max);
         let lh = self.fonts.terminal_line_height;
         if let Some(tab) = self.terminal.tab_mut() {
             tab.set_scroll_position(f64::from((max - top) / lh));
@@ -204,6 +221,14 @@ impl App {
     /// 焦点在终端时的按键（快捷键已经先处理过）。
     pub(in crate::app) fn on_key_terminal(&mut self, event: &KeyEvent) {
         if event.state != ElementState::Pressed {
+            return;
+        }
+        if self.terminal.debug_focused {
+            if let Some(tab) = self.terminal.input_tab()
+                && let Some(bytes) = self.encode_terminal_key(event, tab.modes, tab.keyboard)
+            {
+                self.debug_input(&bytes);
+            }
             return;
         }
         if !matches!(

@@ -9,6 +9,7 @@
 mod area;
 mod blocks;
 mod cursor;
+mod debug;
 mod docks;
 mod editor;
 mod find;
@@ -55,7 +56,7 @@ use winc_pty::protocol::{Event, FromHelper, MAGIC, Modes, Size, Theme, ToHelper,
 
 use super::animation::{Clock, SIDEBAR_ANIMATION};
 use super::{App, CloseRequest, Focus, UserEvent};
-use crate::theme::{Palette, TOP_BAR, TOP_BAR_END};
+use winc_theme::{Palette, TOP_BAR, TOP_BAR_END};
 
 pub(crate) use blocks::{ErrorNav, format_duration};
 pub(crate) use docks::{Dock, DockState};
@@ -82,7 +83,7 @@ pub(crate) const MIN_WIDTH: f32 = 280.0;
 /// 面板在右边时至少给编辑区留的宽度（逻辑像素，取自调参）。
 pub(crate) const EDITOR_MIN_WIDTH: f32 = 360.0;
 /// 面板在下面时标签栏的高度（逻辑像素）：`TAB_HEIGHT` 上下各留 5。
-const HEADER: f32 = crate::theme::TAB_HEIGHT + 10.0;
+const HEADER: f32 = winc_theme::TAB_HEIGHT + 10.0;
 /// 网格右边和下方的留白（逻辑像素）。
 pub(crate) const PAD: f32 = 8.0;
 /// 网格左边的留白（逻辑像素），命令块的色带画在这里。
@@ -196,6 +197,9 @@ struct HeldInput {
 /// 终端面板的状态。
 #[derive(Default)]
 pub(crate) struct TerminalPanel {
+    debug_pty: Option<debug::DebugPty>,
+    pub(crate) debug_focused: bool,
+    debug_drawn: bool,
     /// 默认位置的停靠面板状态。
     pub primary: DockState,
     /// 默认位置另一侧的停靠面板状态。
@@ -356,6 +360,7 @@ impl TerminalPanel {
                 event: Event::Link(..) | Event::Graphics(..),
             } => shows(*tab),
             FromHelper::Event { .. }
+            | FromHelper::Spawned { .. }
             | FromHelper::Process { .. }
             | FromHelper::Exited { .. }
             | FromHelper::Disconnected { .. } => false,
@@ -537,7 +542,7 @@ pub(crate) fn header_height(card: Rect) -> f32 {
 
 /// 第一个标签离面板左边的距离（逻辑像素），与标签上下的留白相同。
 pub(crate) fn tab_inset(card: Rect) -> f32 {
-    (header_height(card) - crate::theme::TAB_HEIGHT) / 2.0
+    (header_height(card) - winc_theme::TAB_HEIGHT) / 2.0
 }
 
 /// 面板放不下一整行的零头（行，`0.0..1.0`）。
@@ -659,6 +664,7 @@ impl App {
     /// 调用方须先确认运行中的程序（[`Self::confirm_terminal_quit`]），并把标签记入原目录的
     /// 现场。
     pub(super) fn close_all_terminal_tabs(&mut self) {
+        self.stop_debug_terminal();
         let t = &mut self.terminal;
         let documents: Vec<_> = t.groups.iter().filter_map(|group| group.editor).collect();
         let all: Vec<(u16, bool)> = (t.all_tabs().flat_map(TermTab::panes))
@@ -705,6 +711,13 @@ impl App {
     /// 换到新目录后的终端：按新目录的现场重开它的标签；新目录没有记下终端、面板开着时在
     /// 新目录里开一个标签；面板开着而新目录上次是保存的，收起面板。
     pub(super) fn switch_terminal(&mut self, session: Option<&TerminalSession>) {
+        if self.config.terminal_restore_session == Some(false) {
+            if self.terminal.primary.open && self.terminal.tab_count() == 0 {
+                self.terminal.want.push(Vec::new());
+                self.start_terminal();
+            }
+            return;
+        }
         match session {
             Some(session) => {
                 if !session.open && self.terminal.primary.open {
@@ -1158,7 +1171,11 @@ impl App {
 
     /// 画完一帧以后：给正在看的标签（拆分出的终端也在眼前）额度，焦点变了时告诉终端里的程序。
     pub(super) fn after_terminal_frame(&mut self) {
+        if !std::mem::take(&mut self.terminal.debug_drawn) && self.terminal.debug_focused {
+            self.set_focus(Focus::Editor);
+        }
         let focused = self.focus == Focus::Terminal
+            && !self.terminal.debug_focused
             && self.window.focused
             && self.terminal.group_shown(self.terminal.group_at);
         let t = &mut self.terminal;

@@ -7,7 +7,7 @@
 use winc_i18n::t;
 
 use super::*;
-use crate::keymap::{self, Action};
+use winc_keymap::Action;
 
 /// 命令面板列出的命令列表。
 ///
@@ -15,7 +15,7 @@ use crate::keymap::{self, Action};
 pub fn palette() -> &'static [Action] {
     static LIST: std::sync::OnceLock<Vec<Action>> = std::sync::OnceLock::new();
     LIST.get_or_init(|| {
-        keymap::ACTIONS
+        winc_keymap::ACTIONS
             .iter()
             .copied()
             .filter(|a| a.in_palette())
@@ -139,13 +139,17 @@ impl App {
     ///
     /// 命令面板即预填 `>` 的快速打开；删除 `>` 后回到文件列表。
     pub(in crate::app) fn open_palette(&mut self) {
+        self.cancel_process_picker();
         self.finish_name_input();
         self.overlays.picker.places = None;
+        self.overlays.picker.log_choices = None;
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
+        self.overlays.picker.tab_windows = None;
         self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
@@ -367,6 +371,38 @@ impl App {
         };
         self.close_picker();
         self.run_palette_action(action);
+    }
+
+    /// 返回命令面板第 `hit` 项对应的快捷键设置行（内置命令、插件命令、插件对话框）。
+    pub(crate) fn palette_shortcut_row(&self, hit: usize) -> Option<winc_keymap::RowId> {
+        if let Some(&action) = palette().get(hit) {
+            return Some(winc_keymap::RowId::Action(action));
+        }
+        let target_id = hit.checked_sub(palette().len()).and_then(|offset| {
+            let commands = self.plugin_commands();
+            if let Some(command) = commands.get(offset) {
+                return Some(command.id.as_str());
+            }
+            let dialogs = self.plugin_dialogs();
+            dialogs
+                .get(offset - commands.len())
+                .map(|dialog| dialog.id.as_str())
+        })?;
+        let rows = self.plugin_key_rows();
+        let index = rows
+            .rows
+            .iter()
+            .position(|row| row.target.as_deref() == Some(target_id))?;
+        Some(winc_keymap::RowId::Plugin(index))
+    }
+
+    /// 关闭命令面板，打开「快捷键」设置页并直接开始编辑 `hit` 对应命令的快捷键。
+    pub(in crate::app) fn open_palette_shortcut(&mut self, hit: usize) {
+        let Some(row) = self.palette_shortcut_row(hit) else {
+            return;
+        };
+        self.close_picker();
+        self.open_settings_target(crate::winc::SettingsTarget::Shortcut(row));
     }
 
     pub(in crate::app) fn run_palette_action(&mut self, action: Action) {

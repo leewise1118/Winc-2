@@ -21,8 +21,12 @@ pub enum Event {
     Incoming(String),
     /// Session metadata returned by new/load.
     Metadata(String),
-    /// Response to a session setting change.
-    Setting(u64, Option<String>),
+    /// The provider accepts image blocks in prompts.
+    ImageSupport,
+    /// The adapter accepts the session steering extension.
+    SteeringSupport,
+    /// Response to a session setting change or steering request, keyed by request ID.
+    Setting(u64, Result<String, String>),
     /// Handshake and `session/new` succeeded.
     Connected {
         /// Negotiated ACP session identifier.
@@ -57,7 +61,12 @@ pub enum Event {
 }
 
 enum Outbound {
-    Prompt { id: u64, blocks: Vec<String> },
+    Prompt {
+        steer: bool,
+        id: u64,
+        blocks: Vec<String>,
+        images: Vec<(String, Vec<u8>)>,
+    },
     Cancel,
     Frame(String),
     Shutdown(mpsc::Sender<()>),
@@ -184,10 +193,59 @@ impl AsyncClient {
     /// # Errors
     /// Returns an error when the worker is closed.
     pub fn prompt_blocks(&self, blocks: Vec<String>) -> io::Result<u64> {
+        self.prompt_with_images(blocks, Vec::new())
+    }
+    /// Submit text and (MIME type, image bytes) after capability negotiation.
+    /// # Errors
+    /// Returns an error if the worker has stopped.
+    pub fn prompt_with_images(
+        &self,
+        blocks: Vec<String>,
+        images: Vec<(String, Vec<u8>)>,
+    ) -> io::Result<u64> {
+        self.send_input(blocks, images, false)
+    }
+
+    /// Inject input without replacing the active prompt or starting an idle turn.
+    /// # Errors
+    /// Returns an error if the worker has stopped.
+    pub fn steer(&self, blocks: Vec<String>, images: Vec<(String, Vec<u8>)>) -> io::Result<u64> {
+        self.send_input(blocks, images, true)
+    }
+    fn send_input(
+        &self,
+        blocks: Vec<String>,
+        images: Vec<(String, Vec<u8>)>,
+        steer: bool,
+    ) -> io::Result<u64> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         self.tx
-            .send(Outbound::Prompt { id, blocks })
+            .send(Outbound::Prompt {
+                id,
+                blocks,
+                images,
+                steer,
+            })
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP worker closed"))?;
+        Ok(id)
+    }
+
+    /// Set an advertised ACP select option, retaining provider-defined ids.
+    /// # Errors
+    /// Returns an error when the connection has closed.
+    pub fn set_config_option(&self, session: &str, config: &str, value: &str) -> io::Result<u64> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let [sid, key, value] = [session, config, value].map(|s| {
+            let mut out = String::new();
+            json::string(&mut out, s);
+            out
+        });
+        let frame = format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"session/set_config_option","params":{{"sessionId":{sid},"configId":{key},"value":{value}}}}}"#
+        );
+        self.tx
+            .send(Outbound::Frame(frame))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
         Ok(id)
     }
 
@@ -353,7 +411,10 @@ fn run_worker(
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 text.push_str(&String::from_utf8_lossy(&buffer[..n]));
                 if text.len() > 65536 {
-                    let start = text.ceil_char_boundary(text.len() - 65536);
+                    let mut start = text.len() - 65536;
+                    while !text.is_char_boundary(start) {
+                        start += 1;
+                    }
                     text.drain(..start);
                 }
             }
@@ -370,19 +431,25 @@ fn run_worker(
             }
         });
 
-    let (session_id, metadata) =
-        match perform_handshake(&mut stdin, &line_rx, cwd_str, &shutdown, resume.as_deref()) {
-            Ok(id) => id,
-            Err(err) => {
-                if !shutdown.load(Ordering::Relaxed) {
-                    inbox.push(Event::Error {
-                        message: err.to_string(),
-                        stderr: read_stderr(&stderr),
-                    });
-                }
-                return;
+    let (session_id, metadata) = match perform_handshake(
+        &mut stdin,
+        &line_rx,
+        cwd_str,
+        &shutdown,
+        resume.as_deref(),
+        &inbox,
+    ) {
+        Ok(id) => id,
+        Err(err) => {
+            if !shutdown.load(Ordering::Relaxed) {
+                inbox.push(Event::Error {
+                    message: err.to_string(),
+                    stderr: read_stderr(&stderr),
+                });
             }
-        };
+            return;
+        }
+    };
 
     inbox.push(Event::Metadata(metadata));
     inbox.push(Event::Connected {
@@ -403,8 +470,13 @@ fn run_worker(
             json::string(&mut quoted_session, &session_for_writer);
             for msg in rx {
                 match msg {
-                    Outbound::Prompt { id, blocks } => {
-                        active_prompt_w.store(id, Ordering::Relaxed);
+                    Outbound::Prompt { id, blocks,images,steer } => {
+                        let (method,meta)=if steer {
+                            ("_session/steering",r#","_meta":{"steering":{"idleBehavior":"promptRequired"}}"#)
+                        }else{
+                            active_prompt_w.store(id, Ordering::Relaxed);
+                            ("session/prompt","")
+                        };
                         let mut quoted_text = String::new();
                         for (i,text) in blocks.iter().enumerate(){
                             if i>0{quoted_text.push(',')}
@@ -412,8 +484,16 @@ fn run_worker(
                             json::string(&mut quoted_text,text);
                             quoted_text.push('}');
                         }
+                        for (mime,bytes) in images{
+                            if !quoted_text.is_empty(){quoted_text.push(',')}
+                            quoted_text.push_str(r#"{"type":"image","mimeType":"#);
+                            json::string(&mut quoted_text,&mime);
+                            quoted_text.push_str(r#","data":"#);
+                            json::string(&mut quoted_text,&base64(&bytes));
+                            quoted_text.push('}');
+                        }
                         let payload = format!(
-                            r#"{{"jsonrpc":"2.0","id":{id},"method":"session/prompt","params":{{"sessionId":{quoted_session},"prompt":[{quoted_text}]}}}}"#
+                            r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{{"sessionId":{quoted_session},"prompt":[{quoted_text}]{meta}}}}}"#
                         );
                         if let Err(err) = writeln!(stdin, "{payload}").and_then(|()| stdin.flush()) {
                             if !shutdown_w.load(Ordering::Relaxed) {
@@ -472,10 +552,11 @@ fn perform_handshake(
     cwd: &str,
     shutdown: &AtomicBool,
     resume: Option<&str>,
+    inbox: &Inbox,
 ) -> io::Result<(String, String)> {
     writeln!(
         stdin,
-        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":1,"clientCapabilities":{{"fs":{{"readTextFile":true,"writeTextFile":true}}}}}}}}"#
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":1,"clientCapabilities":{{"_meta":{{"terminal_output":true}},"fs":{{"readTextFile":true,"writeTextFile":true}}}}}}}}"#
     )?;
     stdin.flush()?;
     let can_load = wait_response(lines, 1, shutdown, |result| {
@@ -483,6 +564,22 @@ fn perform_handshake(
             .field("protocolVersion")?
             .number::<u32>()
             .filter(|v| *v == 1)?;
+        if result
+            .field("_meta")
+            .and_then(|v| v.field("steering"))
+            .and_then(|v| v.field("supported"))
+            .is_some_and(|v| v.is_true())
+        {
+            inbox.push(Event::SteeringSupport);
+        }
+        if result
+            .field("agentCapabilities")
+            .and_then(|v| v.field("promptCapabilities"))
+            .and_then(|v| v.field("image"))
+            .is_some_and(|v| v.is_true())
+        {
+            inbox.push(Event::ImageSupport)
+        }
         Some(
             result
                 .field("agentCapabilities")
@@ -610,7 +707,16 @@ fn handle_incoming_line(
         if id != active {
             inbox.push(Event::Setting(
                 id,
-                msg.field("error").map(|e| e.0.to_owned()),
+                if let Some(error) = msg.field("error") {
+                    Err(error
+                        .field("message")
+                        .and_then(|m| m.text())
+                        .unwrap_or_else(|| error.0.to_owned()))
+                } else {
+                    msg.field("result")
+                        .map(|r| r.0.to_owned())
+                        .ok_or_else(|| "Missing ACP result".to_owned())
+                },
             ));
             return;
         }
@@ -634,4 +740,23 @@ fn handle_incoming_line(
             }
         }
     }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let group = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |acc, (i, &b)| acc | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                char::from(ALPHABET[(group >> (18 - 6 * i) & 0x3f) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    out
 }
