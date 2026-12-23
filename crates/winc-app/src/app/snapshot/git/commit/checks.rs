@@ -3,6 +3,43 @@
 use super::*;
 
 #[test]
+fn commit_leaves_unchecked_changes_out_of_the_next_commit() {
+    let Some((mut app, root)) = git_app("git-keep-unchecked", false) else {
+        return;
+    };
+    let file = root.join("src/main.rs");
+    app.set_commit_checked(std::slice::from_ref(&file), false);
+    app.set_commit_checked(&[root.join("src/new.rs")], true);
+    app.git.commit.message.set_text("only src/new.rs");
+    assert!(
+        app.commit_scope().is_some(),
+        "{:?}",
+        app.git.status.as_ref().map(|s| &s.entries)
+    );
+    app.git_commit();
+    assert!(
+        app.git.commit.message.text().is_empty(),
+        "{:?}",
+        app.status.message
+    );
+    app.git_refresh();
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["status", "--porcelain", "--", "src/main.rs", "src/new.rs"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert_eq!(
+        String::from_utf8(status.stdout).unwrap().trim_end(),
+        " M src/main.rs"
+    );
+    assert!(app.commit_scope().is_none());
+    app.set_commit_checked(&[file], true);
+    assert!(app.commit_scope().is_some());
+}
+
+#[test]
 fn committing_a_checked_file_saves_its_unsaved_edits_first() {
     let Some((mut app, root)) = git_app("git-commit-dirty", false) else {
         return;
@@ -89,6 +126,8 @@ fn commit_only_the_checked_lines() {
     assert!(!head.contains("added_b"), "{head}");
     // 没提交的行还在工作区里。
     assert!(std::fs::read_to_string(&file).unwrap().contains("added_b"));
+    app.git_refresh();
+    assert!(app.commit_scope().is_none());
 }
 
 #[test]

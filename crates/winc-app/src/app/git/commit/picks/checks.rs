@@ -19,6 +19,30 @@ pub(crate) struct Checks {
 }
 
 impl Checks {
+    /// 提交后仍留在工作区的文件和未提交的部分行，下一次都需要主动勾选。
+    pub(in crate::app::git) fn committed(&mut self) {
+        self.included.clear();
+        for (path, skips) in self.skipped.drain() {
+            if !skips.is_empty() {
+                self.excluded.insert(path);
+            }
+        }
+        self.touch();
+    }
+
+    /// 文件恢复干净后，不把上一次取消勾选的状态带到下一次修改。
+    pub(in crate::app::git) fn retain_changes(&mut self, status: &Status) {
+        if status.truncated || self.excluded.is_empty() {
+            return;
+        }
+        let paths: HashSet<_> = status.entries.iter().map(|e| e.path.as_path()).collect();
+        let before = self.excluded.len();
+        self.excluded.retain(|path| paths.contains(path.as_path()));
+        if before != self.excluded.len() {
+            self.touch();
+        }
+    }
+
     /// 勾选的版本：每改动一次加 1。
     pub(crate) fn version(&self) -> u64 {
         self.version

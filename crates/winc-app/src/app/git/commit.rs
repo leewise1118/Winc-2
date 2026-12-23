@@ -1000,7 +1000,7 @@ impl CommitState {
         }
     }
 
-    /// 清除勾选式下的全部勾选，回到默认（提交完成以后）。
+    /// 切换暂存区视图时清除勾选式下的全部勾选。
     pub(super) fn reset_checks(&mut self) {
         self.picks.reset();
     }

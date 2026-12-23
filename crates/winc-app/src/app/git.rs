@@ -989,7 +989,7 @@ impl App {
         self.git.summaries_changed();
         if let (Some(status), Some(root)) = (known, self.git.root.as_deref()) {
             self.git.changes.head_is(status.oid.as_deref());
-            self.git.commit.head_is(status.oid.as_deref());
+            self.git.commit.refresh_checks(&status);
             self.git.decorations = status.decorations(root);
             self.git.ignored_paths = status.ignored.iter().cloned().collect();
             self.git.status = Some(status);
@@ -1322,7 +1322,7 @@ impl App {
                         watcher.set_own_git_dir(status.git_dir.as_deref());
                     }
                     self.git.changes.head_is(status.oid.as_deref());
-                    self.git.commit.head_is(status.oid.as_deref());
+                    self.git.commit.refresh_checks(&status);
                     self.git.decorations = status.decorations(&outcome.root);
                     self.git.ignored_paths = status.ignored.iter().cloned().collect();
                     // 有变化的文件数超过上限时，只在首次超过时提示，之后的刷新不再重复提示。

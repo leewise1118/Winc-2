@@ -3,6 +3,41 @@
 use super::*;
 use winc_editor::git::{Change, Entry, Status};
 
+#[test]
+fn commit_keeps_excluded_files_and_remaining_hunks_unchecked() {
+    let folder = sample_folder("git-remaining-changes");
+    let mut app = app_with(&folder, false);
+    let mut status = Status {
+        entries: ["whole.rs", "partial.rs", "excluded.rs"]
+            .map(|file| Entry {
+                path: folder.join(file),
+                from: None,
+                staged: None,
+                unstaged: Some(Change::Modified),
+                is_dir: false,
+            })
+            .into(),
+        ..Status::default()
+    };
+    app.git.root = Some(folder.clone());
+    app.git.status = Some(status.clone());
+    app.set_commit_checked(&[folder.join("excluded.rs")], false);
+    app.git
+        .commit
+        .toggle_hunk(&status.entries[1], 0, &[(1, 0..1), (2, 5..6)]);
+    assert!(app.commit_scope().is_some());
+    app.git.commit.finish_commit_checks();
+    status.entries.remove(0);
+    status.oid = Some("new-head".into());
+    app.git.commit.refresh_checks(&status);
+    app.git.status = Some(status.clone());
+    assert!(app.commit_scope().is_none());
+    app.set_commit_checked(&[folder.join("partial.rs")], true);
+    assert!(app.commit_scope().is_some());
+    app.git.commit.refresh_checks(&Status::default());
+    assert!(app.git.commit.checked(&status.entries[1]));
+}
+
 /// 暂存区视图按暂存区和工作区分组；切换视图只改变分组，不改变仓库状态。
 #[test]
 fn staging_groups_partition_index_and_worktree_changes() {
