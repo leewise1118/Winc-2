@@ -155,7 +155,7 @@ impl Conversation {
                     add(format!("确认配对 · {name}"), Item::Decide(id.clone(), true));
                     add("拒绝配对".into(), Item::Decide(id, false));
                 } else {
-                    add(format!("复制配对信息 · https://{host}"), Item::Copy);
+                    add(format!("复制配对信息 · {host}"), Item::Copy);
                 }
                 for (id, name) in &m.devices {
                     add(format!("撤销 · {name}"), Item::Revoke(id.clone()));
@@ -239,7 +239,7 @@ impl App {
                     && let Ok(key) = m.service.bridge.issue()
                 {
                     c.status = "配对信息已复制 · 两分钟有效".into();
-                    self.set_clipboard(format!("https://{host}#{key}"), false);
+                    self.set_clipboard(format!("{host}#{key}"), false);
                 }
                 return;
             }

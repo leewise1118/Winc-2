@@ -142,12 +142,19 @@ impl Desktop {
                     .build()
                 {
                     rt.block_on(async {
-                        let Ok(listener) = tokio::net::TcpListener::bind("127.0.0.1:47882").await
+                        let local = cfg!(all(windows, debug_assertions)) && std::env::var("WINC_MOBILE_LOCAL").as_deref() == Ok("1");
+                        let addr = if local { "127.0.0.1:47881" } else { "127.0.0.1:47882" };
+                        let Ok(listener) = tokio::net::TcpListener::bind(addr).await
                         else {
                             return;
                         };
                         let epoch = server.epoch();
                         let check = async {
+                            if local {
+                                *status.lock().unwrap() = Service::Ready(format!("http://{addr}"));
+                                notify();
+                                return std::future::pending::<()>().await;
+                            }
                             let Ok(Some(dns)) = tokio::task::spawn_blocking(move || {
                                 let dns = configured()?;
                                 probe(&dns, &epoch).then_some(dns)
@@ -156,7 +163,7 @@ impl Desktop {
                             else {
                                 return;
                             };
-                            *status.lock().unwrap() = Service::Ready(dns.clone());
+                            *status.lock().unwrap() = Service::Ready(format!("https://{dns}"));
                             notify();
                             loop {
                                 tokio::time::sleep(Duration::from_secs(10)).await;
