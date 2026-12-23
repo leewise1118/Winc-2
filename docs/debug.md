@@ -2,6 +2,8 @@
 
 [简体中文](debug.zh-CN.md) · [Starter configuration](../crates/winc-config/debug.example.jsonc)
 
+This guide covers LLDB and CodeLLDB with `.winc/debug.json`. The optional built-in debugger uses the `debug` list in `.winc/run.json` and requires the terminal and debugging modules. Each debugger keeps separate configurations and breakpoints. With the VS Code keymap, F5 and F9 follow the active session. If you enabled the built-in module, open the native LLDB panel before starting an LLDB session.
+
 ## Stop at your first breakpoint
 
 1. Open your project folder in Winc. Build a debug executable with source symbols. For example, compile a small C++ program with `clang++ -g -O0 main.cpp -o demo` or use `cl /Zi /Od /EHsc main.cpp /Fe:demo.exe` from an MSVC developer prompt. Keep the matching PDB next to the Windows executable.

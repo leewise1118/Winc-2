@@ -1,7 +1,7 @@
 //! Local workspace state. Never persist adapter credentials or clipboard image data.
 use super::*;
 use crate::app::workspace::agent::Location;
-use crate::layout::SidebarView;
+use winc_layout::SidebarView;
 use sha2::{Digest, Sha256};
 use winc_editor::panes::{Axis, Node, PaneId};
 
@@ -169,7 +169,7 @@ impl App {
         let right = flag("right");
         self.config.ui_agent_on_right = Some(right);
         if let Some(width) = number(state, "width") {
-            let width = width.clamp(crate::theme::MIN_PANEL_WIDTH, 8192.);
+            let width = width.clamp(winc_theme::MIN_PANEL_WIDTH, 8192.);
             if right {
                 self.panels.sidebar.right_width = width;
             } else {

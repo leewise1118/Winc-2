@@ -20,6 +20,7 @@ pub(super) fn key(app: &App, width: f32, height: f32, previous: Option<Key>) -> 
         background: app.palette.editor_bg,
         images: 0,
         numbers: false,
+        code_wrap: !app.state.markdown_code_nowrap,
         tall: height,
         bleed: (0., 0.),
         headings: false,

@@ -56,7 +56,7 @@ use winc_pty::protocol::{Event, FromHelper, MAGIC, Modes, Size, Theme, ToHelper,
 
 use super::animation::{Clock, SIDEBAR_ANIMATION};
 use super::{App, CloseRequest, Focus, UserEvent};
-use crate::theme::{Palette, TOP_BAR, TOP_BAR_END};
+use winc_theme::{Palette, TOP_BAR, TOP_BAR_END};
 
 pub(crate) use blocks::{ErrorNav, format_duration};
 pub(crate) use docks::{Dock, DockState};
@@ -83,7 +83,7 @@ pub(crate) const MIN_WIDTH: f32 = 280.0;
 /// 面板在右边时至少给编辑区留的宽度（逻辑像素，取自调参）。
 pub(crate) const EDITOR_MIN_WIDTH: f32 = 360.0;
 /// 面板在下面时标签栏的高度（逻辑像素）：`TAB_HEIGHT` 上下各留 5。
-const HEADER: f32 = crate::theme::TAB_HEIGHT + 10.0;
+const HEADER: f32 = winc_theme::TAB_HEIGHT + 10.0;
 /// 网格右边和下方的留白（逻辑像素）。
 pub(crate) const PAD: f32 = 8.0;
 /// 网格左边的留白（逻辑像素），命令块的色带画在这里。
@@ -542,7 +542,7 @@ pub(crate) fn header_height(card: Rect) -> f32 {
 
 /// 第一个标签离面板左边的距离（逻辑像素），与标签上下的留白相同。
 pub(crate) fn tab_inset(card: Rect) -> f32 {
-    (header_height(card) - crate::theme::TAB_HEIGHT) / 2.0
+    (header_height(card) - winc_theme::TAB_HEIGHT) / 2.0
 }
 
 /// 面板放不下一整行的零头（行，`0.0..1.0`）。
@@ -711,6 +711,13 @@ impl App {
     /// 换到新目录后的终端：按新目录的现场重开它的标签；新目录没有记下终端、面板开着时在
     /// 新目录里开一个标签；面板开着而新目录上次是保存的，收起面板。
     pub(super) fn switch_terminal(&mut self, session: Option<&TerminalSession>) {
+        if self.config.terminal_restore_session == Some(false) {
+            if self.terminal.primary.open && self.terminal.tab_count() == 0 {
+                self.terminal.want.push(Vec::new());
+                self.start_terminal();
+            }
+            return;
+        }
         match session {
             Some(session) => {
                 if !session.open && self.terminal.primary.open {

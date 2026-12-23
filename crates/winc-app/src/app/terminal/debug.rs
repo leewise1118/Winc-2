@@ -1,9 +1,9 @@
 //! DAP reverse requests use a separate helper, so restarting a shell or
 //! rearranging the user's regular terminals cannot redirect debug input.
 use super::*;
-use crate::app::debug::Phase;
-use crate::app::debug::layout::{DebugDock, DebugView, Placement};
-use winc_config::{DebugConfig, Json};
+use crate::app::native_debug::Phase;
+use crate::app::native_debug::layout::{DebugDock, DebugView, Placement};
+use winc_config::{NativeDebugConfig as DebugConfig, Json};
 
 #[derive(Clone, Copy)]
 enum Pending {
@@ -209,7 +209,7 @@ fn runner(args: &Json, tab: u16, size: Size) -> Result<ToHelper, String> {
 }
 
 impl App {
-    pub(crate) fn debug_terminal(&mut self, seq: u32, args: Json) {
+    pub(crate) fn native_debug_terminal(&mut self, seq: u32, args: Json) {
         // The Windows path already owns a suspended target. A reverse
         // request must never create another process in the same session.
         if cfg!(windows) {
@@ -227,7 +227,7 @@ impl App {
     #[cfg(windows)]
     pub(in crate::app) fn resume_held_terminal(&self) {
         if let Some(pty) = &self.terminal.debug_pty
-            && pty.session == self.debug.session_id
+            && pty.session == self.native_debug.session_id
             && let Some(client) = &pty.client
         {
             client.send(&ToHelper::Resume { tab: pty.tab.id });
@@ -246,12 +246,12 @@ impl App {
     }
 
     fn spawn_debug_terminal(&mut self, request: Pending, args: Json) {
-        if self.debug.phase != Phase::Launching
+        if self.native_debug.phase != Phase::Launching
             || !self
-                .debug
+                .native_debug
                 .config
                 .as_ref()
-                .is_some_and(|cfg| approved_runner(&args, cfg, &self.debug.adapter))
+                .is_some_and(|cfg| approved_runner(&args, cfg, &self.native_debug.adapter))
         {
             self.terminal_started(
                 request,
@@ -263,7 +263,7 @@ impl App {
             .terminal
             .debug_pty
             .as_ref()
-            .is_some_and(|d| d.client.is_some() || d.session == self.debug.session_id)
+            .is_some_and(|d| d.client.is_some() || d.session == self.native_debug.session_id)
         {
             self.terminal_started(request, Err(winc_i18n::t!("debug-terminal-active").into()));
             return;
@@ -291,7 +291,7 @@ impl App {
             })
             .map_err(|e| e.to_string())?;
             Ok(DebugPty {
-                session: self.debug.session_id,
+                session: self.native_debug.session_id,
                 request: Some(request),
                 spawn: Some(spawn),
                 client: Some(client),
@@ -303,12 +303,12 @@ impl App {
             Ok(pty) => {
                 self.terminal.next_id = id;
                 self.terminal.debug_pty = Some(pty);
-                match self.debug.layout.select(DebugView::Terminal) {
+                match self.native_debug.layout.select(DebugView::Terminal) {
                     Some(DebugDock::LeftSidebar) => self.show_debug_sidebar(false),
                     Some(DebugDock::RightSidebar) => self.show_debug_sidebar(true),
                     dock => {
                         if dock.is_none() {
-                            self.debug.layout.place(
+                            self.native_debug.layout.place(
                                 DebugView::Terminal,
                                 Placement::Split(DebugDock::BottomPanel),
                             );
@@ -334,7 +334,7 @@ impl App {
             return;
         };
         let Some(client) = &d.client else { return };
-        if d.session != self.debug.session_id || d.request.is_some() || d.tab.ended.is_some() {
+        if d.session != self.native_debug.session_id || d.request.is_some() || d.tab.ended.is_some() {
             return;
         }
         let mut rest = bytes.len() as u64;
@@ -351,8 +351,8 @@ impl App {
     pub(super) fn poll_debug_terminal(&mut self) {
         while let Some(d) = self.terminal.debug_pty.as_mut() {
             let Some(c) = &d.client else { return };
-            if d.session != self.debug.session_id
-                || matches!(self.debug.phase, Phase::Stopping | Phase::Idle) && d.request.is_some()
+            if d.session != self.native_debug.session_id
+                || matches!(self.native_debug.phase, Phase::Stopping | Phase::Idle) && d.request.is_some()
             {
                 self.stop_debug_terminal();
                 return;
@@ -414,8 +414,8 @@ impl App {
     fn debug_terminal_disconnected(&mut self) {
         let unexpected = self.terminal.debug_tab().is_some_and(|t| t.ended.is_none());
         self.stop_debug_terminal();
-        if unexpected && !matches!(self.debug.phase, Phase::Idle | Phase::Stopping) {
-            self.debug.stop(false);
+        if unexpected && !matches!(self.native_debug.phase, Phase::Idle | Phase::Stopping) {
+            self.native_debug.stop(false);
         }
     }
 
@@ -426,7 +426,7 @@ impl App {
         d.close();
         d.tab.ended.get_or_insert(TabEnd::Disconnected);
         if let Some(seq) = d.request.take()
-            && d.session == self.debug.session_id
+            && d.session == self.native_debug.session_id
         {
             self.terminal_started(seq, Err(winc_i18n::t!("debug-terminal-closed").into()));
         }

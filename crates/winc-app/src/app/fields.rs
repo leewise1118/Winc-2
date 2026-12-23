@@ -1,7 +1,7 @@
 //! 输入框：找出有焦点的单行输入框，编辑、复制和剪切其中的文字。
 
 use super::*;
-use crate::keymap::Action;
+use winc_keymap::Action;
 
 impl App {
     /// 返回 `Focus::Prompt` 对应的输入框：文件树中正在输入名字的那一行，或跳转条；都没有时
@@ -62,18 +62,18 @@ impl App {
             Focus::KeySearch => Some(&mut self.settings.keys_query),
             Focus::PluginSearch => Some(&mut self.settings.plugin_query),
             Focus::SettingsSearch => Some(&mut self.settings.search),
-            Focus::DebugInput => Some(&mut self.debug.field),
+            Focus::DebugInput => Some(&mut self.native_debug.field),
             Focus::DebugPanel => None,
             Focus::LogFilter => Some(&mut self.git.log.filter),
             Focus::TreeFilter => self.panels.tree.filter.as_mut(),
             Focus::LogBranchSearch => Some(&mut self.git.log.branch_filter),
             Focus::Dialog => self.overlays.form_dialog.as_mut().map(|d| match d.focus {
-                crate::layout::DialogPart::Second => &mut d.second,
-                crate::layout::DialogPart::Third => &mut d.third,
+                winc_layout::DialogPart::Second => &mut d.second,
+                winc_layout::DialogPart::Third => &mut d.third,
                 _ => &mut d.name,
             }),
             Focus::PluginInput => self.overlays.plugin_input.as_mut().and_then(|d| {
-                let crate::layout::PluginInputPart::Field(index) = d.focus else {
+                let winc_layout::PluginInputPart::Field(index) = d.focus else {
                     return None;
                 };
                 let field = d.fields.get_mut(index)?;
@@ -90,7 +90,8 @@ impl App {
             | Focus::Settings
             | Focus::CommitList
             | Focus::Outline
-            | Focus::Terminal => None,
+            | Focus::Terminal
+            | Focus::Debug => None,
         }
     }
 
@@ -130,6 +131,9 @@ impl App {
                 Focus::SettingsSearch => self.settings_search_changed(),
                 Focus::PluginSearch => self.plugin_search_changed(),
                 Focus::Dialog => {
+                    if let Some(dialog) = &mut self.overlays.form_dialog {
+                        dialog.error = None;
+                    }
                     self.refresh_transfer_list();
                     self.refresh_clone_check();
                 }

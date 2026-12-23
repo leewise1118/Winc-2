@@ -9,6 +9,26 @@ pub(super) const LSP: &[Field] = &[
     bool_field!("enabled", lsp_enabled),
     bool_field!("autoStart", lsp_auto_start),
     bool_field!("inlayHints", lsp_inlay_hints),
+    bool_field!("problems", lsp_problems),
+    Field {
+        key: "initializeTimeout",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("config-label-lsp-initialize-timeout");
+            config.lsp_initialize_timeout = read_u64(
+                value,
+                name,
+                Config::LSP_INITIALIZE_TIMEOUT_RANGE,
+                label,
+                problems,
+            );
+        },
+        write: |config| {
+            config
+                .lsp_initialize_timeout
+                .map(|secs| Json::Number(secs as f64))
+        },
+    },
     Field {
         key: "commands",
         hint: Hint::Object,

@@ -58,7 +58,7 @@ impl App {
         }
         let track = Rect::new(log.right() - 5., log.y, 11., log.h);
         let t = &c.transcript;
-        let thumb = crate::layout::scrollbar_thumb(track, t.top, log.h + t.max)?;
+        let thumb = winc_layout::scrollbar_thumb(track, t.top, log.h + t.max)?;
         Some((track, thumb))
     }
 
@@ -66,7 +66,7 @@ impl App {
         let log = self.agent_parts(editor).0;
         if let Some((track, thumb)) = self.agent_scrollbar(log) {
             let t = &mut self.conversation.transcript;
-            t.top = crate::layout::scroll_for_thumb(track.y, track.h, thumb.h, y, grab, t.max);
+            t.top = winc_layout::scroll_for_thumb(track.y, track.h, thumb.h, y, grab, t.max);
             t.scroll = (t.top < t.max).then_some(t.top);
             self.request_redraw();
         }
@@ -166,7 +166,7 @@ impl App {
         let y = if editor {
             area.y
         } else {
-            crate::theme::TOP_BAR_END
+            winc_theme::TOP_BAR_END
         };
         let row = Rect::new(area.x, y, area.w, 40.0).intersect(area);
         let button = |offset| Rect::new(row.right() - offset, y + 4., 32.0, 32.0).intersect(row);

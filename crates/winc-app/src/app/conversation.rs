@@ -1163,7 +1163,7 @@ impl App {
         let area = if editor {
             self.layout.editor
         } else {
-            self.sidebar_view_rect(crate::layout::SidebarView::Agent)
+            self.sidebar_view_rect(winc_layout::SidebarView::Agent)
         };
         let mut area = area;
         if let Some((side, false)) = self.session_panel(editor) {

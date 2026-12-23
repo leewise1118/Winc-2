@@ -2,7 +2,7 @@
 //! 以及随现场保存和恢复。
 
 use super::*;
-use crate::keymap::Action;
+use winc_keymap::Action;
 
 #[test]
 fn closing_a_document_removes_it_from_every_pane() {
@@ -424,7 +424,7 @@ fn agent_cursor(app: &mut App, r: cpui_render::Rect, expected: winit::window::Cu
 fn agent_palette_shortcut_preserves_draft() {
     let dir = sample_folder("agent-palette");
     let mut app = app_with(&dir.join("short.rs"), false);
-    crate::keymap::install(crate::keymap::Preset::VsCode, &Default::default());
+    winc_keymap::install(winc_keymap::Preset::VsCode, &Default::default());
     let key = if cfg!(target_os = "macos") {
         "shift+cmd+p"
     } else {
@@ -439,8 +439,8 @@ fn agent_palette_shortcut_preserves_draft() {
         paint(&mut app);
         assert!(app.agent_focused());
         app.conversation.input.set_text("draft");
-        assert!(!app.agent_palette_shortcut(crate::keymap::parse_spec("ctrl+c").unwrap().0));
-        assert!(app.agent_palette_shortcut(crate::keymap::parse_spec(key).unwrap().0));
+        assert!(!app.agent_palette_shortcut(winc_keymap::parse_spec("ctrl+c").unwrap().0));
+        assert!(app.agent_palette_shortcut(winc_keymap::parse_spec(key).unwrap().0));
         assert!(app.overlays.picker.open && app.picker_lists_commands());
         app.close_picker();
         assert_eq!(app.conversation.input.text(), "draft");
@@ -594,7 +594,7 @@ fn agent_panel_header_moves_and_docks_on_the_selected_side() {
     let side = app.layout.sidebar;
     click(
         &mut app,
-        (side.right() - 48.0, crate::theme::TOP_BAR_END + 16.0),
+        (side.right() - 48.0, winc_theme::TOP_BAR_END + 16.0),
     );
     paint(&mut app);
     assert_eq!(app.editor.tab_count(), 2);

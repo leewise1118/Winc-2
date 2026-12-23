@@ -1,5 +1,5 @@
 use super::*;
-use crate::keymap::Action;
+use winc_keymap::Action;
 use winc_i18n::t;
 
 pub(crate) struct Prompt {
@@ -491,7 +491,7 @@ impl App {
         let area = if editor {
             self.layout.editor
         } else {
-            self.sidebar_view_rect(crate::layout::SidebarView::Agent)
+            self.sidebar_view_rect(winc_layout::SidebarView::Agent)
         };
         let y = row.y + row.h;
         let overlay = row.w < 560.;

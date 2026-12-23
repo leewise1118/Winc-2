@@ -51,7 +51,7 @@ pub(super) fn draw_context(
     widths: (f32, f32),
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let clip = app.sidebar_view_rect(crate::layout::SidebarView::Commit);
+    let clip = app.sidebar_view_rect(winc_layout::SidebarView::Commit);
     draw_branch_row(app, frame, parts.branch, widths, clip, hits);
 }
 
@@ -361,7 +361,7 @@ pub(super) fn draw_banner(
         return;
     };
     let p = &*app.palette;
-    let clip = app.sidebar_view_rect(crate::layout::SidebarView::Commit).intersect(rect);
+    let clip = app.sidebar_view_rect(winc_layout::SidebarView::Commit).intersect(rect);
     let unresolved = status.unresolved.len();
     let conflicted = status
         .entries
@@ -432,7 +432,7 @@ pub(super) fn draw_undo(
         &mut leaving
     };
     let p = &*app.palette;
-    let clip = app.sidebar_view_rect(crate::layout::SidebarView::Commit).intersect(bar);
+    let clip = app.sidebar_view_rect(winc_layout::SidebarView::Commit).intersect(bar);
     if parts.card.is_none() {
         frame.rect_clipped(Rect::new(bar.x, bar.y, bar.w, 1.0), 0.0, p.separator, clip);
     }

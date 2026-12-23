@@ -1,6 +1,6 @@
 //! Real PTY + LLDB regression. `WINC_PTY` must point to the matching helper.
 use super::*;
-use crate::app::debug::{Phase, launch::fingerprint};
+use crate::app::native_debug::{Phase, launch::fingerprint};
 use std::time::{Duration, Instant};
 
 fn poll_until(app: &mut App, ready: impl Fn(&App) -> bool) {
@@ -14,9 +14,9 @@ fn poll_until(app: &mut App, ready: impl Fn(&App) -> bool) {
         assert!(
             Instant::now() < deadline,
             "phase={:?}, source={:?}, output={:?}, terminal={:?}",
-            app.debug.phase,
-            app.debug.execution,
-            app.debug.console,
+            app.native_debug.phase,
+            app.native_debug.execution,
+            app.native_debug.console,
             app.terminal.debug_tab().map(|tab| tab
                 .rows
                 .iter()
@@ -74,12 +74,12 @@ fn debug_integrated_terminal_real_session() {
     app.toggle_debug_breakpoint(6);
     app.debug_command("start");
     poll_until(&mut app, |a| {
-        a.debug
+        a.native_debug
             .execution
             .as_ref()
             .is_some_and(|(_, line, _)| *line == 1)
     });
-    assert_eq!(app.debug.phase, Phase::Paused);
+    assert_eq!(app.native_debug.phase, Phase::Paused);
     app.debug_command("start");
     poll_until(&mut app, |a| {
         a.terminal.debug_tab().is_some_and(|tab| {
@@ -92,7 +92,7 @@ fn debug_integrated_terminal_real_session() {
     app.focus_debug_terminal();
     app.terminal_commit("hello-winc\r");
     poll_until(&mut app, |a| {
-        a.debug
+        a.native_debug
             .execution
             .as_ref()
             .is_some_and(|(_, line, _)| *line == 6)
@@ -103,7 +103,7 @@ fn debug_integrated_terminal_real_session() {
             })
     });
     app.debug_command("start");
-    poll_until(&mut app, |a| a.debug.phase == Phase::Idle);
+    poll_until(&mut app, |a| a.native_debug.phase == Phase::Idle);
     assert!(app.terminal.debug_tab().unwrap().ended.is_some());
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();

@@ -43,7 +43,7 @@ pub(super) fn draw_history(
         return;
     };
     let p = &*app.palette;
-    let clip = app.sidebar_view_rect(crate::layout::SidebarView::Commit).intersect(area);
+    let clip = app.sidebar_view_rect(winc_layout::SidebarView::Commit).intersect(area);
     frame.rect_clipped(
         Rect::new(area.x, area.y, area.w, 1.0),
         0.0,
@@ -328,7 +328,7 @@ pub(in crate::view) fn draw_history_card(app: &App, frame: &mut Frame<'_>, i: us
     };
     let message_h: f32 = lines.iter().map(|line| line_h(line)).sum();
     let height = 2.0 * CARD_PAD + 2.0 * CARD_LINE + message_h + 3.0 * CARD_GAP + 1.0;
-    let sidebar = app.sidebar_view_rect(crate::layout::SidebarView::Commit);
+    let sidebar = app.sidebar_view_rect(winc_layout::SidebarView::Commit);
     let x = match sidebar.right() + CARD_OFFSET + width <= window.right() - 4.0 {
         true => sidebar.right() + CARD_OFFSET,
         false => sidebar.x - CARD_OFFSET - width,
@@ -408,7 +408,7 @@ fn card_lines<'a>(
     let mut lines: Vec<Cow<'a, str>> = Vec::new();
     for paragraph in message.lines() {
         let measure = |text: &str| frame.measure(Font::ui(size), text);
-        let wrapped = crate::layout::wrap_text(paragraph, room, measure);
+        let wrapped = winc_layout::wrap_text(paragraph, room, measure);
         match wrapped.is_empty() {
             true => lines.push(Cow::Borrowed("")),
             false => lines.extend(wrapped.into_iter().map(Cow::Borrowed)),

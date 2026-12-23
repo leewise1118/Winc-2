@@ -17,12 +17,12 @@ fn debug_breakpoint_gutter_and_wrapped_frame() {
     let path = doc.path.clone().unwrap();
     assert!(doc.rows_of(1) >= 2);
     let h = app.fonts.line_height;
-    let x = app.layout.gutter.x + crate::theme::GUTTER_PADDING / 2.0;
+    let x = app.layout.gutter.x + winc_theme::GUTTER_PADDING / 2.0;
     let y = app.layout.text.y + 1.5 * h;
     assert_eq!(app.breakpoint_at(x, y), Some(1));
     assert_eq!(app.breakpoint_at(x, y + h), None);
     assert_eq!(app.breakpoint_at(app.layout.gutter.right() - 2.0, y), None);
-    assert_eq!(app.breakpoint_at(x + crate::theme::GUTTER_PADDING, y), None);
+    assert_eq!(app.breakpoint_at(x + winc_theme::GUTTER_PADDING, y), None);
     click(&mut app, (x, y));
     assert!(app.editor.active().unwrap().breakpoints().get(1).is_some());
     paint(&mut app);
@@ -32,12 +32,12 @@ fn debug_breakpoint_gutter_and_wrapped_frame() {
         image.pixels[(y * SCALE) as usize * image.width as usize + col]
     };
     let before = [pixel(&app, y), pixel(&app, y + h)];
-    app.debug.execution = Some((path.clone(), 1, true));
+    app.native_debug.execution = Some((path.clone(), 1, true));
     paint(&mut app);
     let primary = [pixel(&app, y), pixel(&app, y + h)];
     assert_ne!(before[0], primary[0]);
     assert_ne!(before[1], primary[1]);
-    app.debug.execution = Some((path, 1, false));
+    app.native_debug.execution = Some((path, 1, false));
     paint(&mut app);
     assert_ne!(primary[0], pixel(&app, y));
     click(&mut app, (x, y));
@@ -56,3 +56,9 @@ pub(super) mod format;
 pub(super) mod navigation;
 pub(super) mod paste;
 mod vim;
+
+/// 当前编辑文档的全文。
+fn text(app: &App) -> String {
+    let doc = app.editor.active().unwrap();
+    doc.text_range(0, doc.text().end_pos()).unwrap()
+}

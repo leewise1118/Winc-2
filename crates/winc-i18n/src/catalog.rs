@@ -18,7 +18,6 @@ macro_rules! catalog {
 
 catalog![
     "common",
-    "debug",
     "commands",
     "editor",
     "workspace",
@@ -30,6 +29,7 @@ catalog![
     "format",
     "menu",
     "lsp",
+    "debug",
 ];
 
 /// 返回 `locale` 的各文件名及其内容。

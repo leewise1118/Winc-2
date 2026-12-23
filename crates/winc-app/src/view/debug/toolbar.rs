@@ -1,7 +1,7 @@
 //! 嵌入底部面板的调试控制条。宽度不足时先收起次要按钮，命中区始终留在面板内。
-use crate::app::debug::{Action, Phase};
+use crate::app::native_debug::{Action, Phase};
 use crate::icons;
-use crate::theme::{BUTTON_SMALL, SETTINGS_GLYPH_PAD};
+use winc_theme::{BUTTON_SMALL, SETTINGS_GLYPH_PAD};
 use crate::view::{App, Frame, Rect, center, controls, draw_button};
 use cpui_render::Font;
 use winc_i18n::t;
@@ -10,7 +10,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, r: Rect) {
     if r.w < 16.0 || r.h < 17.0 {
         return;
     }
-    let phase = app.debug.phase;
+    let phase = app.native_debug.phase;
     let paused = phase == Phase::Paused;
     let running = phase == Phase::Running;
     let idle = phase == Phase::Idle;
@@ -64,7 +64,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, r: Rect) {
         let hovered = enabled && b.contains(mx, my);
         if enabled {
             draw_button(frame, p, b, r, hovered, false);
-            app.hits.debug.push((b, Action::Cmd(cmd)));
+            app.hits.native_debug.push((b, Action::Cmd(cmd)));
         }
         let color = if !enabled {
             p.text_dim
@@ -108,7 +108,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, r: Rect) {
             Action::Cmd("config") => icons::open_file(frame, center(b), color, b),
             _ => icons::plus(frame, center(b), 10.0, color, b),
         }
-        app.hits.debug.push((b, action));
+        app.hits.native_debug.push((b, action));
         right -= stride;
     }
     if slots < 4 {
@@ -116,9 +116,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, r: Rect) {
     }
 
     let name = if running || paused {
-        app.debug.config.as_ref()
+        app.native_debug.config.as_ref()
     } else {
-        app.debug.configs.get(app.debug.selected)
+        app.native_debug.configs.get(app.native_debug.selected)
     }
     .map_or(t!("cmd-group-debug"), |c| c.name.as_str());
     let (status, dot) = match phase {
@@ -148,5 +148,5 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, r: Rect) {
     } else {
         icons::up_down(frame, center(selector), dot, selector);
     }
-    app.hits.debug.push((selector, Action::Configs));
+    app.hits.native_debug.push((selector, Action::Configs));
 }

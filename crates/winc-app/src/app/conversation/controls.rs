@@ -27,7 +27,7 @@ pub(crate) enum Choice {
     Archived,
     New,
     Worktree(PathBuf),
-    GitAction(crate::keymap::Action),
+    GitAction(winc_keymap::Action),
     Queue,
     Continue,
     Steer(usize),
@@ -223,7 +223,7 @@ impl App {
             return;
         }
         let entries = self.agent_menu_entries();
-        let rows = self.popup_rows(&entries, crate::keymap::Context::Other, &mut 0);
+        let rows = self.popup_rows(&entries, winc_keymap::Context::Other, &mut 0);
         if let Some(open) = self.overlays.context_menu.as_mut()
             && let Some(popup) = open.popup.as_mut()
         {

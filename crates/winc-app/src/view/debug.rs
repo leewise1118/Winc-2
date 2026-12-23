@@ -4,14 +4,15 @@ mod modules;
 mod toolbar;
 use super::{App, Frame, Rect, fields, ui_text};
 use crate::app::Focus;
-use crate::app::debug::{Action, Input, id, inspect, layout::*, string};
+use crate::app::native_debug::{Action, Input, id, inspect, layout::*, string};
 
 use super::{center, controls, draw_button, draw_card, truncate_end, ui_text_small};
 use crate::{
     field::TextField,
     icons,
-    theme::{BUTTON_SMALL, RADIUS_POPUP},
 };
+use winc_theme::{BUTTON_SMALL, RADIUS_POPUP};
+
 use DebugView::*;
 use cpui_render::{Color, Font};
 use winc_i18n::t;
@@ -45,7 +46,7 @@ fn button(
         if active { p.accent } else { p.text },
         rect,
     );
-    app.hits.debug.push((rect, action));
+    app.hits.native_debug.push((rect, action));
 }
 
 fn icon_button(
@@ -67,7 +68,7 @@ fn icon_button(
         if hot { p.text } else { p.text_muted },
         rect,
     );
-    app.hits.debug.push((rect, action));
+    app.hits.native_debug.push((rect, action));
 }
 
 fn scrollbar(
@@ -83,7 +84,7 @@ fn scrollbar(
     }
     let unit = rect.h / visible as f32;
     if let Some(thumb) =
-        crate::layout::scrollbar_thumb(rect, offset as f32 * unit, total as f32 * unit)
+        winc_layout::scrollbar_thumb(rect, offset as f32 * unit, total as f32 * unit)
     {
         frame.rect_clipped(
             thumb,
@@ -106,22 +107,22 @@ fn field(app: &mut App, frame: &mut Frame<'_>, rect: Rect, kind: Input, hint: &s
     if rect.w < 4. || rect.h < 4. {
         return;
     }
-    let focused = app.debug.input.as_ref() == Some(&kind) && app.focus == Focus::DebugInput;
+    let focused = app.native_debug.input.as_ref() == Some(&kind) && app.focus == Focus::DebugInput;
     let inner = rect.inset(1., 1.);
     super::field_box(app, frame, inner, app.palette.sidebar_bg, focused, false);
     let text = inner.inset((inner.w * 0.15).min(7.), 0.);
     if focused {
-        let mut field = std::mem::take(&mut app.debug.field);
+        let mut field = std::mem::take(&mut app.native_debug.field);
         app.ime.cursor = fields::draw_bar_field(app, frame, text, &mut field, hint, true);
-        app.debug.field = field;
-        app.hits.debug.push((rect, Action::None));
+        app.native_debug.field = field;
+        app.hits.native_debug.push((rect, Action::None));
     } else {
         fields::draw_bar_field(app, frame, text, &mut TextField::default(), hint, false);
         let action = match kind {
             Input::Inspect(a) => Action::Inspect(a),
             _ => Action::Input(kind),
         };
-        app.hits.debug.push((rect, action));
+        app.hits.native_debug.push((rect, action));
     }
 }
 
@@ -187,7 +188,7 @@ fn tabs(app: &mut App, frame: &mut Frame<'_>, rect: Rect, g: &DebugPaneGroup) {
             },
             r,
         );
-        app.hits.debug.push((r, Action::Tab(tab)));
+        app.hits.native_debug.push((r, Action::Tab(tab)));
     }
     if tools > 0. {
         breakpoint_tools(app, frame, bar);
@@ -217,7 +218,7 @@ fn breakpoint_tools(app: &mut App, frame: &mut Frame<'_>, bar: Rect) {
         p.text_on_accent,
         all,
     );
-    app.hits.debug.push((all, Action::All(false)));
+    app.hits.native_debug.push((all, Action::All(false)));
     icon_button(
         app,
         frame,
@@ -240,7 +241,7 @@ pub(super) fn bottom(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
 }
 pub(crate) fn dock(app: &mut App, frame: &mut Frame<'_>, area: Rect, d: DebugDock) {
     let horizontal = d == DebugDock::BottomPanel;
-    let groups = app.debug.layout.groups(d).to_vec();
+    let groups = app.native_debug.layout.groups(d).to_vec();
     let unit = if horizontal { area.w } else { area.h }
         / groups
             .iter()
@@ -257,7 +258,7 @@ pub(crate) fn dock(app: &mut App, frame: &mut Frame<'_>, area: Rect, d: DebugDoc
         };
         let v = g.current();
         if rect.w > 12. && rect.h >= HEADER {
-            app.hits.debug.push((rect, Action::Area(v)));
+            app.hits.native_debug.push((rect, Action::Area(v)));
             tabs(app, frame, rect, g);
             let body = Rect::new(rect.x + 2., rect.y + HEADER, rect.w - 4., rect.h - HEADER);
             if body.h >= ROW {
@@ -265,7 +266,7 @@ pub(crate) fn dock(app: &mut App, frame: &mut Frame<'_>, area: Rect, d: DebugDoc
                     Memory => memory::draw(app, frame, body),
                     Modules => modules::draw(app, frame, body),
                     Terminal => {
-                        app.hits.debug.push((body, Action::Terminal));
+                        app.hits.native_debug.push((body, Action::Terminal));
                         super::terminal::draw_debug_terminal(app, frame, body);
                     }
                     _ => list(app, frame, body, v),
@@ -284,7 +285,7 @@ pub(crate) fn dock(app: &mut App, frame: &mut Frame<'_>, area: Rect, d: DebugDoc
             } else {
                 line.inset(0., -3.)
             };
-            app.hits.debug.push((
+            app.hits.native_debug.push((
                 grab,
                 Action::Splitter(d, i, start, span + next.ratio * unit),
             ));
@@ -321,7 +322,7 @@ fn variables(app: &App, rows: &mut Vec<Row>, r: i64, depth: usize) {
     if depth > 24 {
         return;
     }
-    if let Some(items) = app.debug.variables.get(&r) {
+    if let Some(items) = app.native_debug.variables.get(&r) {
         for item in items {
             if rows.len() >= 10000 {
                 break;
@@ -343,7 +344,7 @@ fn variables(app: &App, rows: &mut Vec<Row>, r: i64, depth: usize) {
             row.value = value.into();
             row.detail = string(item, "type").into();
             if child > 0 {
-                row.branch = Some(app.debug.variables.contains_key(&child));
+                row.branch = Some(app.native_debug.variables.contains_key(&child));
             }
             rows.push(row);
             if child > 0 {
@@ -451,7 +452,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, rect: Rect, row: Row, focused:
         let dx = right - frame.measure(Font::ui(app.fonts.ui_small), &detail);
         ui_text_small(frame, app, dx, rect, &detail, p.text_dim, rect);
     }
-    app.hits.debug.push((rect, row.action.clone()));
+    app.hits.native_debug.push((rect, row.action.clone()));
     match row.action {
         Action::Watch(i) => {
             let r = Rect::new(rect.right() - ROW, rect.y, ROW, ROW).intersect(rect);
@@ -463,7 +464,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, rect: Rect, row: Row, focused:
                 |f, c, color, clip| icons::close(f, c, 7., color, clip),
             );
         }
-        Action::Point(path, line, _) => app.hits.debug.push((
+        Action::Point(path, line, _) => app.hits.native_debug.push((
             Rect::new(rect.x, rect.y, 23f32.min(rect.w), ROW),
             Action::Point(path, line, true),
         )),
@@ -476,7 +477,7 @@ fn list(app: &mut App, frame: &mut Frame<'_>, mut area: Rect, v: DebugView) {
         return;
     }
     let mut rows = Vec::new();
-    let d = &app.debug;
+    let d = &app.native_debug;
     let mut selector = None;
     let mut prompt = None;
     match v {
@@ -580,7 +581,7 @@ fn list(app: &mut App, frame: &mut Frame<'_>, mut area: Rect, v: DebugView) {
         let w = room.min(frame.measure(Font::ui(app.fonts.ui), &label) + 38.);
         let r = Rect::new(area.x + 6., area.y, w, ROW);
         controls::popup_value(app, frame, r, &label, false, hover(app, r), area);
-        app.hits.debug.push((r, action));
+        app.hits.native_debug.push((r, action));
         if clear {
             icon_button(
                 app,
@@ -608,16 +609,16 @@ fn list(app: &mut App, frame: &mut Frame<'_>, mut area: Rect, v: DebugView) {
     }
     let count = (area.h / ROW) as usize;
     let total = if v == Console {
-        app.debug.console.len()
+        app.native_debug.console.len()
     } else {
         rows.len()
     };
-    let offset = app.debug.offsets.entry(v).or_default();
+    let offset = app.native_debug.offsets.entry(v).or_default();
     *offset = (*offset).min(total.saturating_sub(count));
     let start = *offset;
     if v == Console {
         let first = total.saturating_sub(start + count);
-        for (i, (category, line)) in app.debug.console.iter().skip(first).take(count).enumerate() {
+        for (i, (category, line)) in app.native_debug.console.iter().skip(first).take(count).enumerate() {
             let rect = Rect::new(area.x, area.y + i as f32 * ROW, area.w, ROW);
             let color = match category.as_str() {
                 "stderr" => app.palette.error,
@@ -639,12 +640,12 @@ fn list(app: &mut App, frame: &mut Frame<'_>, mut area: Rect, v: DebugView) {
         scrollbar(app, frame, area, first, count, total);
         return;
     }
-    let focused = app.focus == Focus::DebugPanel && app.debug.panel == Some(v);
+    let focused = app.focus == Focus::DebugPanel && app.native_debug.panel == Some(v);
     if focused {
-        app.debug.cursor = app.debug.cursor.min(total.saturating_sub(1));
-        app.debug.current = rows.get(app.debug.cursor).map(|row| row.action.clone());
-        app.debug.row_count = total;
-        app.debug.visible_rows = count;
+        app.native_debug.cursor = app.native_debug.cursor.min(total.saturating_sub(1));
+        app.native_debug.current = rows.get(app.native_debug.cursor).map(|row| row.action.clone());
+        app.native_debug.row_count = total;
+        app.native_debug.visible_rows = count;
     }
     for (i, row) in rows.into_iter().skip(start).take(count).enumerate() {
         let rect = Rect::new(area.x, area.y + i as f32 * ROW, area.w, ROW);
@@ -653,23 +654,23 @@ fn list(app: &mut App, frame: &mut Frame<'_>, mut area: Rect, v: DebugView) {
             frame,
             rect,
             row,
-            focused && start + i == app.debug.cursor,
+            focused && start + i == app.native_debug.cursor,
         );
     }
     scrollbar(app, frame, area, start, count, total);
 }
 pub(super) fn popup(app: &mut App, frame: &mut Frame<'_>) {
     if app.focus == Focus::DebugInput
-        && let Some(k @ Input::Point(_, _, kind)) = app.debug.input.clone()
+        && let Some(k @ Input::Point(_, _, kind)) = app.native_debug.input.clone()
     {
-        let (x, y) = app.debug.point_anchor;
+        let (x, y) = app.native_debug.point_anchor;
         let win = app.layout.window;
         let w = win.w.min(340.);
         let r = Rect::new(x.min(win.right() - w), y.min(win.bottom() - 30.), w, 30.);
         draw_card(frame, &app.palette, r, RADIUS_POPUP, app.palette.popup_bg);
         field(app, frame, r.inset(4., 3.), k, Input::point_labels()[kind]);
     }
-    let Some(mut menu) = app.debug.menu.take() else {
+    let Some(mut menu) = app.native_debug.menu.take() else {
         return;
     };
     let win = app.layout.window;
@@ -689,7 +690,7 @@ pub(super) fn popup(app: &mut App, frame: &mut Frame<'_>) {
         .min(menu.items.len())
         .max(1);
     menu.offset = menu.offset.min(menu.items.len().saturating_sub(menu.rows));
-    menu.first_hit = app.hits.debug.len();
+    menu.first_hit = app.hits.native_debug.len();
     let h = ROW * menu.rows as f32 + 8.;
     let x = x.min(win.right() - w).max(win.x);
     let y = y.min(win.bottom() - h).max(win.y);
@@ -719,5 +720,5 @@ pub(super) fn popup(app: &mut App, frame: &mut Frame<'_>) {
         menu.rows,
         menu.items.len(),
     );
-    app.debug.menu = Some(menu);
+    app.native_debug.menu = Some(menu);
 }

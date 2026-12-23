@@ -19,7 +19,7 @@ pub(super) fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
         width.max(1.),
         &mut field,
         focused,
-        Some(Font::new(crate::theme::PROSE_FONT, size)),
+        Some(Font::new(winc_theme::PROSE_FONT, size)),
         (size * 1.5).round(),
     );
     preview.inline(&mut wrap, &field, focused);
@@ -203,7 +203,7 @@ fn header(app: &App, frame: &mut Frame<'_>, row: Rect, dock: Rect, split: Rect, 
         true,
         new.contains(mouse.0, mouse.1),
     );
-    let right = app.sidebar_view_on_right(crate::layout::SidebarView::Agent);
+    let right = app.sidebar_view_on_right(winc_layout::SidebarView::Agent);
     if editor {
         icons::pin(frame, center(dock), p.text_muted, row)
     } else {

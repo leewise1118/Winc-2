@@ -1,8 +1,8 @@
 //! Hex and ASCII share the same address, hit target and changed-byte marker.
-use crate::app::debug::{Action, Input, Phase, inspect::Action as Inspect};
+use crate::app::native_debug::{Action, Input, Phase, inspect::Action as Inspect};
 use crate::app::{App, Focus};
 use crate::icons;
-use crate::theme::{BUTTON_SMALL, RADIUS_ROW};
+use winc_theme::{BUTTON_SMALL, RADIUS_ROW};
 use crate::view::{controls, ui_baseline, ui_text_small};
 use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
@@ -42,8 +42,8 @@ impl Grid {
 fn toolbar(app: &mut App, frame: &mut Frame<'_>, rect: Rect) -> Rect {
     let h = (app.fonts.ui + 11.).max(BUTTON_SMALL).min(rect.h);
     let bar = rect.inset(6., 0.);
-    let width = app.debug.inspect.width();
-    let group = app.debug.inspect.group();
+    let width = app.native_debug.inspect.width();
+    let group = app.native_debug.inspect.group();
     let slot = (frame.measure(Font::ui(app.fonts.ui_small), "32 B") + 12.).max(36.);
     let track_w = (slot * 2.).min(bar.w);
     let stacked = bar.w < track_w + BUTTON_SMALL + 90. && bar.h >= h + BUTTON_SMALL + 4.;
@@ -75,7 +75,7 @@ fn toolbar(app: &mut App, frame: &mut Frame<'_>, rect: Rect) -> Rect {
         BUTTON_SMALL,
     );
     let field = Rect::new(bar.x, bar.y, refresh.x - bar.x - 4., h);
-    let address = app.debug.inspect.address.clone();
+    let address = app.native_debug.inspect.address.clone();
     let value = if address.is_empty() {
         t!("debug-memory-address")
     } else {
@@ -129,7 +129,7 @@ fn toolbar(app: &mut App, frame: &mut Frame<'_>, rect: Rect) -> Rect {
                 ink,
                 cell,
             );
-            app.hits.debug.push((cell, Action::Inspect(action)));
+            app.hits.native_debug.push((cell, Action::Inspect(action)));
         }
     }
     let top = field.bottom().max(track.bottom()) + 4.;
@@ -144,8 +144,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, rect: Rect) {
     if body.h <= 0.0 {
         return;
     }
-    let state = &app.debug.inspect;
-    let msg = if app.debug.phase != Phase::Paused {
+    let state = &app.native_debug.inspect;
+    let msg = if app.native_debug.phase != Phase::Paused {
         t!("debug-memory-paused")
     } else if !state.error.is_empty() {
         &state.error
@@ -192,13 +192,13 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, rect: Rect) {
         row_height
     };
     let rows = (body.h / step).ceil() as usize;
-    app.debug.inspect.columns = grid.columns;
-    app.debug.inspect.rows = rows;
-    let state = &app.debug.inspect;
+    app.native_debug.inspect.columns = grid.columns;
+    app.native_debug.inspect.rows = rows;
+    let state = &app.native_debug.inspect;
     let Some(page) = state.page.as_ref() else {
         return;
     };
-    let editable = app.debug.can_edit_memory();
+    let editable = app.native_debug.can_edit_memory();
     let mut editor = None;
     let x = body.x + if grid.stacked { 0. } else { addr_width };
     let ascii = x + grid.data_width - grid.columns as f32 * cell;
@@ -263,13 +263,13 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, rect: Rect) {
             if editable {
                 let action = Inspect::Byte(state.token(i));
                 if app.focus == Focus::DebugInput
-                    && app.debug.input == Some(Input::Inspect(action.clone()))
+                    && app.native_debug.input == Some(Input::Inspect(action.clone()))
                 {
                     editor = Some((hex, action, byte));
                     continue;
                 }
-                app.hits.debug.push((hex, Action::Inspect(action.clone())));
-                app.hits.debug.push((glyph, Action::Inspect(action)));
+                app.hits.native_debug.push((hex, Action::Inspect(action.clone())));
+                app.hits.native_debug.push((glyph, Action::Inspect(action)));
             }
             frame.text(font, (hex.x, baseline), &format!("{byte:02X}"), color, body);
         }

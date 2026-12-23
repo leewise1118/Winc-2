@@ -12,7 +12,7 @@ impl App {
     /// 自上而下依次为标题行、分支行、说明条（有进行中的操作时）、改动列表、提交历史、工作树、
     /// 储藏、提交卡片和尚未推送的上一次提交。
     pub(crate) fn commit_parts(&self) -> CommitParts {
-        let s = self.sidebar_view_rect(crate::layout::SidebarView::Commit);
+        let s = self.sidebar_view_rect(winc_layout::SidebarView::Commit);
         let panel = Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0));
         let header = Rect::new(panel.x, panel.y, panel.w, SIDEBAR_HEADER);
         let tool = |i: usize| {

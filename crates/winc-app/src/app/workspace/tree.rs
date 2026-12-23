@@ -7,7 +7,7 @@ use winc_editor::{EXPAND_DIRS, Workspace};
 use winc_i18n::t;
 
 use super::*;
-use crate::layout::tree_row_slot;
+use winc_layout::tree_row_slot;
 
 /// 文件树中正在输入名字的那一行：新建文件或目录，或给已有的项改名。
 pub struct NameInput {
@@ -138,10 +138,10 @@ impl App {
     /// 用状态文件里记下的侧栏宽度（启动、新开窗口时）。
     pub(crate) fn restore_panel_width(&mut self) {
         if let Some(width) = self.state.panel_width {
-            self.panels.sidebar.width = width.max(crate::theme::MIN_PANEL_WIDTH);
+            self.panels.sidebar.width = width.max(winc_theme::MIN_PANEL_WIDTH);
         }
         if let Some(width) = self.state.right_panel_width {
-            self.panels.sidebar.right_width = width.max(crate::theme::MIN_PANEL_WIDTH);
+            self.panels.sidebar.right_width = width.max(winc_theme::MIN_PANEL_WIDTH);
         }
     }
 
@@ -323,9 +323,13 @@ impl App {
         } else {
             ws.rows()[index + 1..entry.end].to_vec()
         };
-        let before = ws.rows().len();
         change(ws);
-        let count = ws.rows().len().abs_diff(before);
+        // 动画只覆盖这个目录的子行。过滤或合并目录时，整棵树的行数变化可能还包括其他行。
+        let count = if expanding {
+            ws.rows().get(index).map_or(0, |row| row.end - index - 1)
+        } else {
+            removed.len()
+        };
 
         self.panels.tree.motion = self.clock(TREE_ANIMATION).map(|clock| TreeMotion {
             parent: index,
@@ -623,7 +627,7 @@ impl App {
         }
         let block = motion.map(TreeMotion::block);
         let hidden = motion.map_or(0.0, TreeMotion::hidden);
-        let scroll = crate::layout::drawn_scroll(self.panels.tree.scroll);
+        let scroll = winc_layout::drawn_scroll(self.panels.tree.scroll);
         tree_row_slot(self.layout.tree, scroll, v, block, hidden)
             .0
             .y
@@ -937,7 +941,51 @@ impl App {
         } else {
             EntryKind::File
         };
-        self.open_new_entry(kind, TextField::default(), None, None);
+        self.open_new_entry(kind, TextField::default(), None, None, None);
+    }
+
+    /// 在当前文件所在目录（焦点在文件树时为当前选中项所在目录）中新建文件。
+    pub(in crate::app) fn start_new_file_in_current_folder(&mut self) {
+        if self.editor.workspace.is_none() {
+            self.flash(winc_i18n::t!("workspace-open-folder-first"));
+            return;
+        }
+        let active = (self.focus != Focus::Tree)
+            .then(|| self.active_tree_path())
+            .flatten()
+            .filter(|p| {
+                self.editor
+                    .workspace
+                    .as_ref()
+                    .is_some_and(|ws| ws.folder_of(p).is_some())
+            });
+        self.show_files();
+        if let Some(path) = active {
+            self.reveal_path(&path);
+        }
+        self.start_new_entry(false);
+    }
+
+    /// 在当前目录树所属的工作区根目录中新建文件。
+    pub(in crate::app) fn start_new_file_in_root(&mut self) {
+        let Some(ws) = self.editor.workspace.as_ref() else {
+            self.flash(winc_i18n::t!("workspace-open-folder-first"));
+            return;
+        };
+        let root = ws
+            .current_path()
+            .and_then(|p| ws.folder_of(p))
+            .or_else(|| self.active_tree_path().and_then(|p| ws.folder_of(&p)))
+            .unwrap_or(ws.root.as_path())
+            .to_path_buf();
+        self.show_files();
+        self.open_new_entry(
+            EntryKind::File,
+            TextField::default(),
+            None,
+            None,
+            Some(root),
+        );
     }
 
     /// 与新建文件相同，插入一行用于输入名字，新文件的内容为 `contents`（粘贴的文本或图片）。
@@ -945,7 +993,13 @@ impl App {
     /// 输入框中填好建议的名字 `name`，并选中扩展名之前的部分，直接键入即替换主名；
     /// 按 `↩` 用该名字新建。
     pub(in crate::app) fn start_pasted_entry(&mut self, name: String, contents: Vec<u8>) {
-        self.open_new_entry(EntryKind::File, name_field(&name), Some(contents), None);
+        self.open_new_entry(
+            EntryKind::File,
+            name_field(&name),
+            Some(contents),
+            None,
+            None,
+        );
     }
 
     /// 把未命名的文档 `id` 的标签拖到文件树中的目录 `dir` 上：与新建文件相同，在 `dir` 中插入一行
@@ -953,17 +1007,24 @@ impl App {
     /// 新建文件，文档保存到其中。
     pub(in crate::app) fn start_save_entry(&mut self, id: DocumentId, dir: PathBuf) {
         let name = self.save_name(id);
-        self.open_new_entry(EntryKind::File, name_field(&name), None, Some((id, dir)));
+        self.open_new_entry(
+            EntryKind::File,
+            name_field(&name),
+            None,
+            Some((id, dir)),
+            None,
+        );
     }
 
     /// 插入输入名字的那一行：新建 `kind`，输入框为 `field`，新文件的内容为 `contents`；`save` 为
-    /// （另存的文档，所在的目录），没有时在选中的那一行所在的目录中新建。
+    /// （另存的文档，所在的目录），`explicit_dir` 为指定目录，都没有时在选中行所在目录中新建。
     fn open_new_entry(
         &mut self,
         kind: EntryKind,
         field: TextField,
         contents: Option<Vec<u8>>,
         save: Option<(DocumentId, PathBuf)>,
+        explicit_dir: Option<PathBuf>,
     ) {
         self.bars.goto_input = None;
         let Some(ws) = self.editor.workspace.as_mut() else {
@@ -973,7 +1034,7 @@ impl App {
 
         let (save, dir) = match save {
             Some((id, dir)) => (Some(id), dir),
-            None => (None, ws.target_dir()),
+            None => (None, explicit_dir.unwrap_or_else(|| ws.target_dir())),
         };
         let at = (dir != ws.root).then(|| ws.row_of(&dir)).flatten();
         // 目标目录来自选中的那一行（它自己或它的上一级），一定在文件树中。
@@ -1042,7 +1103,7 @@ impl App {
     pub(in crate::app) fn name_input_rect(&self) -> Option<Rect> {
         let (index, _) = self.name_input_row()?;
         let tree = self.layout.tree;
-        let scroll = crate::layout::drawn_scroll(self.panels.tree.scroll);
+        let scroll = winc_layout::drawn_scroll(self.panels.tree.scroll);
         let y = tree.y + index as f32 * TREE_ROW - scroll;
         let rect = Rect::new(tree.x, y, tree.w, TREE_ROW);
         (rect.bottom() > tree.y && rect.y < tree.bottom()).then_some(rect)

@@ -16,12 +16,15 @@ impl App {
         self.finish_name_input();
         let picker = &mut self.overlays.picker;
         picker.places = None;
+        picker.log_choices = None;
         picker.branch_rows = None;
         picker.location_rows = None;
         picker.folders = false;
         picker.vim_list = None;
         picker.remote = None;
         picker.languages = false;
+        picker.wsl_distros = false;
+        picker.tab_windows = None;
         picker.snippets = false;
         picker.python = None;
         picker.notices = true;

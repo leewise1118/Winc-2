@@ -92,7 +92,7 @@ fn staging_groups_partition_index_and_worktree_changes() {
 
 #[test]
 fn agent_opens_combined_git_preview() {
-    use crate::keymap::Action;
+    use winc_keymap::Action;
     let folder = sample_folder("agent-combined-preview");
     let mut app = app_with(&folder, false);
     let root = app.editor.root().unwrap().to_path_buf();

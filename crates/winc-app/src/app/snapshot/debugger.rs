@@ -1,14 +1,14 @@
 use super::*;
-use crate::app::debug::{Action as Hit, Phase, layout::*};
+use crate::app::native_debug::{Action as Hit, Phase, layout::*};
 use std::time::{Duration, Instant};
 
 fn target(app: &App, check: impl Fn(&Hit) -> bool) -> (f32, f32) {
     let (r, _) = app
         .hits
-        .debug
+        .native_debug
         .iter()
         .find(|(_, h)| check(h))
-        .unwrap_or_else(|| panic!("No matching debug control: {:?}", app.hits.debug));
+        .unwrap_or_else(|| panic!("No matching debug control: {:?}", app.hits.native_debug));
     (r.x + r.w / 2., r.y + r.h / 2.)
 }
 
@@ -23,7 +23,7 @@ fn debug_panel_moves_memory_between_groups_and_preserves_controls() {
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(to.0, to.1);
     app.on_mouse_up(MouseButton::Left);
-    assert_eq!(app.debug.layout.bottom[1].current(), DebugView::Memory);
+    assert_eq!(app.native_debug.layout.bottom[1].current(), DebugView::Memory);
     paint(&mut app);
     let pos = target(&app, |h| matches!(h, Hit::Tab(DebugView::Memory)));
     app.on_mouse_move(pos.0, pos.1);
@@ -38,21 +38,21 @@ fn debug_panel_moves_memory_between_groups_and_preserves_controls() {
     });
     click(&mut app, dest);
     paint(&mut app);
-    assert_eq!(app.debug.layout.right[0].current(), DebugView::Memory);
+    assert_eq!(app.native_debug.layout.right[0].current(), DebugView::Memory);
     target(&app, |h| matches!(h, Hit::Cmd("start")));
     let menu = target(&app, |h| matches!(h, Hit::LayoutMenu));
     click(&mut app, menu);
     paint(&mut app);
     let reset = target(&app, |h| matches!(h, Hit::Layout(false)));
     click(&mut app, reset);
-    assert_eq!(app.debug.layout, DebugLayout::default());
+    assert_eq!(app.native_debug.layout, DebugLayout::default());
     paint(&mut app);
     let pos = target(&app, |h| matches!(h, Hit::Close));
     click(&mut app, pos);
     paint(&mut app);
     assert!(
         !app.hits
-            .debug
+            .native_debug
             .iter()
             .any(|(_, h)| matches!(h, Hit::Cmd("start")))
     );
@@ -69,8 +69,8 @@ fn wait_for(app: &mut App, ready: impl Fn(&App) -> bool) {
         assert!(
             start.elapsed() < Duration::from_secs(45),
             "phase {:?}, console {:?}",
-            app.debug.phase,
-            app.debug.console
+            app.native_debug.phase,
+            app.native_debug.console
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -128,18 +128,18 @@ fn increment(value: i32) -> i32 {
     app.debug_command("panel");
     paint(&mut app);
     let start = target(&app, |h| matches!(h, Hit::Cmd("start")));
-    let before = app.debug.session_id;
+    let before = app.native_debug.session_id;
     click(&mut app, start);
     click_approval(&mut app, 1);
-    assert_eq!(app.debug.phase, Phase::Idle);
-    assert_eq!(app.debug.session_id, before);
+    assert_eq!(app.native_debug.phase, Phase::Idle);
+    assert_eq!(app.native_debug.session_id, before);
     paint(&mut app);
     click(&mut app, start);
     click_approval(&mut app, 0);
-    wait_for(&mut app, |app| !app.debug.variables.is_empty());
-    assert_eq!(app.debug.phase, Phase::Paused);
+    wait_for(&mut app, |app| !app.native_debug.variables.is_empty());
+    assert_eq!(app.native_debug.phase, Phase::Paused);
     assert_eq!(
-        app.debug.execution.as_ref().map(|(_, line, _)| *line),
+        app.native_debug.execution.as_ref().map(|(_, line, _)| *line),
         Some(2)
     );
     paint(&mut app);
@@ -147,13 +147,13 @@ fn increment(value: i32) -> i32 {
         &app,
         |h| matches!(h,Hit::Variable(_,name,value,..) if name=="counter" && value=="42"),
     );
-    use crate::app::debug::{Input, inspect::Action as Inspect, string};
-    app.debug.input = Some(Input::Watch);
-    app.debug.field.set_text("counter");
+    use crate::app::native_debug::{Input, inspect::Action as Inspect, string};
+    app.native_debug.input = Some(Input::Watch);
+    app.native_debug.field.set_text("counter");
     app.submit_debug_input();
-    wait_for(&mut app, |app| app.debug.watches[0].1.is_some());
+    wait_for(&mut app, |app| app.native_debug.watches[0].1.is_some());
     assert_eq!(
-        string(app.debug.watches[0].1.as_ref().unwrap(), "result"),
+        string(app.native_debug.watches[0].1.as_ref().unwrap(), "result"),
         "42"
     );
     // The offscreen harness bypasses WindowEvent::CursorMoved.
@@ -168,90 +168,90 @@ fn increment(value: i32) -> i32 {
     let (_, rows) = app.debug_hover_rows().unwrap();
     assert!(rows[0].0.contains("counter") && rows[0].0.ends_with(" = 42"));
     app.dismiss_debug_hover();
-    app.debug.input = Some(Input::Watch);
-    app.debug.field.set_text("counter");
+    app.native_debug.input = Some(Input::Watch);
+    app.native_debug.field.set_text("counter");
     app.submit_debug_input();
     wait_for(&mut app, |app| {
-        app.debug.watches.len() == 2
+        app.native_debug.watches.len() == 2
             && app
-                .debug
+                .native_debug
                 .watches
                 .iter()
                 .all(|(_, value)| value.as_ref().is_some_and(|v| string(v, "result") == "42"))
     });
-    app.debug.input = Some(Input::Repl);
-    app.debug.field.set_text("counter");
-    app.debug.expression_mode = true;
+    app.native_debug.input = Some(Input::Repl);
+    app.native_debug.field.set_text("counter");
+    app.native_debug.expression_mode = true;
     app.submit_debug_input();
     wait_for(&mut app, |app| {
-        app.debug
+        app.native_debug
             .console
             .iter()
             .any(|(kind, line)| kind == "result" && line == "42")
     });
-    wait_for(&mut app, |app| !app.debug.inspect.modules.is_empty());
+    wait_for(&mut app, |app| !app.native_debug.inspect.modules.is_empty());
     app.inspect_submit(Inspect::Filter, "example".into());
     assert!(
-        app.debug
+        app.native_debug
             .inspect
             .filtered_modules()
             .any(|m| m.name.contains("example"))
     );
     app.inspect_submit(Inspect::Address, "&counter".into());
     wait_for(&mut app, |app| {
-        app.debug.inspect.page.is_some() || !app.debug.inspect.error.is_empty()
+        app.native_debug.inspect.page.is_some() || !app.native_debug.inspect.error.is_empty()
     });
-    if app.debug.supports_memory_read() {
+    if app.native_debug.supports_memory_read() {
         let page = app
-            .debug
+            .native_debug
             .inspect
             .page
             .as_ref()
             .expect("LLDB could not read &counter");
         assert_eq!(page.bytes[0], 42);
-        if app.debug.can_edit_memory() {
-            let token = app.debug.inspect.token(0);
+        if app.native_debug.can_edit_memory() {
+            let token = app.native_debug.inspect.token(0);
             app.inspect_submit(Inspect::Byte(token), "2b".into());
-            wait_for(&mut app, |app| app.debug.inspect.token(0) != token);
-            let page = app.debug.inspect.page.as_ref().unwrap();
+            wait_for(&mut app, |app| app.native_debug.inspect.token(0) != token);
+            let page = app.native_debug.inspect.page.as_ref().unwrap();
             assert_eq!(page.bytes[0], 43);
             assert!(page.changed[0]);
         }
     } else {
-        assert!(app.debug.inspect.page.is_none());
+        assert!(app.native_debug.inspect.page.is_none());
         assert_eq!(
-            app.debug.inspect.error,
+            app.native_debug.inspect.error,
             winc_i18n::t!("debug-memory-unavailable")
         );
-        assert!(!app.debug.can_edit_memory());
+        assert!(!app.native_debug.can_edit_memory());
     }
     paint(&mut app);
     let restart = target(&app, |h| matches!(h, Hit::Cmd("restart")));
-    let old = app.debug.session_id;
+    let old = app.native_debug.session_id;
     click(&mut app, restart);
     wait_for(&mut app, |app| {
-        app.debug.session_id != old
-            && app.debug.phase == Phase::Paused
-            && !app.debug.variables.is_empty()
+        app.native_debug.session_id != old
+            && app.native_debug.phase == Phase::Paused
+            && !app.native_debug.variables.is_empty()
     });
     paint(&mut app);
     let into = target(&app, |h| matches!(h, Hit::Cmd("stepIn")));
     click(&mut app, into);
     wait_for(&mut app, |app| {
-        app.debug
+        app.native_debug
             .frames
             .first()
             .is_some_and(|f| string(f, "name").contains("increment"))
-            && !app.debug.variables.is_empty()
+            && !app.native_debug.variables.is_empty()
     });
-    let inner = app.debug.frame;
+    let inner = app.native_debug.frame;
     paint(&mut app);
     let caller = target(&app, |h| matches!(h, Hit::Frame(1)));
     click(&mut app, caller);
     wait_for(&mut app, |app| {
-        app.debug.frame != inner
+        app.native_debug.frame != inner
             && app
-                .debug
+                .native_debug
                 .watches
                 .iter()
                 .all(|(_, value)| value.as_ref().is_some_and(|v| string(v, "result") == "42"))
@@ -260,31 +260,31 @@ fn increment(value: i32) -> i32 {
     let top = target(&app, |h| matches!(h, Hit::Frame(0)));
     click(&mut app, top);
     wait_for(&mut app, |app| {
-        app.debug.frame == inner && !app.debug.variables.is_empty()
+        app.native_debug.frame == inner && !app.native_debug.variables.is_empty()
     });
-    let line = app.debug.execution.as_ref().unwrap().1;
+    let line = app.native_debug.execution.as_ref().unwrap().1;
     paint(&mut app);
     let next = target(&app, |h| matches!(h, Hit::Cmd("next")));
     click(&mut app, next);
     wait_for(&mut app, |app| {
-        app.debug.execution.as_ref().is_some_and(|e| e.1 > line) && !app.debug.variables.is_empty()
+        app.native_debug.execution.as_ref().is_some_and(|e| e.1 > line) && !app.native_debug.variables.is_empty()
     });
     paint(&mut app);
     let out = target(&app, |h| matches!(h, Hit::Cmd("stepOut")));
     click(&mut app, out);
     wait_for(&mut app, |app| {
-        app.debug
+        app.native_debug
             .frames
             .first()
             .is_some_and(|f| string(f, "name").contains("main"))
-            && !app.debug.variables.is_empty()
+            && !app.native_debug.variables.is_empty()
     });
     paint(&mut app);
     let resume = target(&app, |h| matches!(h, Hit::Cmd("start")));
     click(&mut app, resume);
-    wait_for(&mut app, |app| app.debug.phase == Phase::Idle);
-    assert!(app.debug.execution.is_none() && app.debug.variables.is_empty());
-    assert!(app.debug.inspect.page.is_none() && app.debug.inspect.modules.is_empty());
+    wait_for(&mut app, |app| app.native_debug.phase == Phase::Idle);
+    assert!(app.native_debug.execution.is_none() && app.native_debug.variables.is_empty());
+    assert!(app.native_debug.inspect.page.is_none() && app.native_debug.inspect.modules.is_empty());
     assert!(
         app.editor
             .all_breakpoints()
@@ -299,7 +299,7 @@ fn increment(value: i32) -> i32 {
     app.debug_command("start");
     click_approval(&mut app, 0);
     wait_for(&mut app, |app| {
-        app.debug.phase == Phase::Paused && !app.debug.frames.is_empty()
+        app.native_debug.phase == Phase::Paused && !app.native_debug.frames.is_empty()
     });
     paint(&mut app);
     // Switch to a separate long-running process through the live session menu.
@@ -376,35 +376,35 @@ int main() {
             .replace("BINARY", &binary)
             .replace("COMMANDS", commands);
     std::fs::write(&config, configs).unwrap();
-    let previous = app.debug.session_id;
+    let previous = app.native_debug.session_id;
     let configs = target(&app, |h| matches!(h, Hit::Configs));
     click(&mut app, configs);
-    wait_for(&mut app, |app| app.debug.menu.is_some());
+    wait_for(&mut app, |app| app.native_debug.menu.is_some());
     paint(&mut app);
     let worker_config = target(&app, |h| matches!(h, Hit::Config(1)));
     click(&mut app, worker_config);
     click_approval(&mut app, 0);
     wait_for(&mut app, |app| {
-        app.debug.session_id != previous
-            && app.debug.phase == Phase::Running
+        app.native_debug.session_id != previous
+            && app.native_debug.phase == Phase::Running
             && dir.join("example-worker.ready").exists()
-            && app.debug.thread.is_some()
+            && app.native_debug.thread.is_some()
     });
     paint(&mut app);
-    assert!(app.debug.watches.is_empty());
+    assert!(app.native_debug.watches.is_empty());
     let pause = target(&app, |h| matches!(h, Hit::Cmd("pause")));
     click(&mut app, pause);
     wait_for(&mut app, |app| {
-        app.debug.phase == Phase::Paused
-            && !app.debug.frames.is_empty()
-            && app.debug.threads.len() >= 2
+        app.native_debug.phase == Phase::Paused
+            && !app.native_debug.frames.is_empty()
+            && app.native_debug.threads.len() >= 2
     });
     let other = app
-        .debug
+        .native_debug
         .threads
         .iter()
-        .filter_map(|thread| crate::app::debug::id(thread, "id"))
-        .find(|id| Some(*id) != app.debug.thread)
+        .filter_map(|thread| crate::app::native_debug::id(thread, "id"))
+        .find(|id| Some(*id) != app.native_debug.thread)
         .unwrap();
     paint(&mut app);
     let threads = target(&app, |h| matches!(h, Hit::Threads));
@@ -413,23 +413,23 @@ int main() {
     let switch = target(&app, |h| matches!(h, Hit::Thread(t) if *t == other));
     click(&mut app, switch);
     wait_for(&mut app, |app| {
-        app.debug.thread == Some(other) && !app.debug.frames.is_empty()
+        app.native_debug.thread == Some(other) && !app.native_debug.frames.is_empty()
     });
     paint(&mut app);
     let stop = target(&app, |h| matches!(h, Hit::Cmd("stop")));
     click(&mut app, stop);
-    wait_for(&mut app, |app| app.debug.phase == Phase::Idle);
-    assert!(app.debug.execution.is_none());
+    wait_for(&mut app, |app| app.native_debug.phase == Phase::Idle);
+    assert!(app.native_debug.execution.is_none());
     paint(&mut app);
     let configs = target(&app, |h| matches!(h, Hit::Configs));
     click(&mut app, configs);
-    wait_for(&mut app, |app| app.debug.menu.is_some());
+    wait_for(&mut app, |app| app.native_debug.menu.is_some());
     paint(&mut app);
     let original = target(&app, |h| matches!(h, Hit::Config(0)));
     click(&mut app, original);
-    assert_eq!(app.debug.watches.len(), 2);
+    assert_eq!(app.native_debug.watches.len(), 2);
     assert!(
-        app.debug
+        app.native_debug
             .watches
             .iter()
             .all(|(expr, value)| expr == "counter" && value.is_none())
@@ -440,18 +440,18 @@ int main() {
 
 #[test]
 fn debug_sidebars_select_independent_docks() {
-    use crate::app::debug::layout::{DebugDock, DebugView, Placement};
+    use crate::app::native_debug::layout::{DebugDock, DebugView, Placement};
 
     let dir = sample_folder("debug-sidebars");
     let mut app = app_with(&dir.join("short.rs"), false);
     app.show_files();
-    app.run_action(crate::keymap::Action::ToggleAgent);
+    app.run_action(winc_keymap::Action::ToggleAgent);
     assert!(
         app.sidebar_tabs_on(true)
             .iter()
             .all(|(_, v)| *v != SidebarView::Debug)
     );
-    app.debug.layout.place(
+    app.native_debug.layout.place(
         DebugView::Variables,
         Placement::Split(DebugDock::RightSidebar),
     );
@@ -482,7 +482,7 @@ fn debug_sidebars_select_independent_docks() {
     app.show_files();
     assert!(app.sidebar_view_shown(SidebarView::Files));
     assert_eq!(app.sidebar_active_view(true), Some(SidebarView::Debug));
-    app.debug.layout.place(
+    app.native_debug.layout.place(
         DebugView::Variables,
         Placement::Split(DebugDock::BottomPanel),
     );
@@ -515,12 +515,12 @@ fn real_wsl_source_mapping() {
     let key = cfg.approval_key(&root);
     app.state.approve_command_only(
         &key,
-        &crate::app::debug::launch::fingerprint(&cfg, Path::new(&adapter)),
+        &crate::app::native_debug::launch::fingerprint(&cfg, Path::new(&adapter)),
     );
     app.toggle_debug_breakpoint(2);
     app.debug_command("start");
-    wait_for(&mut app, |app| !app.debug.variables.is_empty());
-    let (path, line, _) = app.debug.execution.as_ref().unwrap();
+    wait_for(&mut app, |app| !app.native_debug.variables.is_empty());
+    let (path, line, _) = app.native_debug.execution.as_ref().unwrap();
     assert_eq!(*line, 2);
     assert_eq!(
         winc_editor::shell::lsp_native_path(path),
@@ -532,7 +532,7 @@ fn real_wsl_source_mapping() {
         |h| matches!(h,Hit::Variable(_,name,value,..) if name=="counter" && value=="42"),
     );
     app.debug_command("start");
-    wait_for(&mut app, |app| app.debug.phase == Phase::Idle);
+    wait_for(&mut app, |app| app.native_debug.phase == Phase::Idle);
 }
 
 /// The private SSH config supplies a pinned host key, identity and a
@@ -580,17 +580,17 @@ fn real_ssh_source_mapping() {
     });
     app.state.approve_command_only(
         &cfg.approval_key(&root),
-        &crate::app::debug::launch::fingerprint(&cfg, Path::new(&adapter)),
+        &crate::app::native_debug::launch::fingerprint(&cfg, Path::new(&adapter)),
     );
     app.toggle_debug_breakpoint(2);
     app.open_path(&root.join(".winc/debug.json"));
     assert_ne!(app.editor.active().unwrap().path.as_ref(), Some(&src));
     app.debug_command("start");
     wait_for(&mut app, |app| {
-        !app.debug.variables.is_empty() || app.debug.phase == Phase::Idle
+        !app.native_debug.variables.is_empty() || app.native_debug.phase == Phase::Idle
     });
-    assert_eq!(app.debug.phase, Phase::Paused, "{:?}", app.debug.console);
-    let (path, line, _) = app.debug.execution.as_ref().unwrap();
+    assert_eq!(app.native_debug.phase, Phase::Paused, "{:?}", app.native_debug.console);
+    let (path, line, _) = app.native_debug.execution.as_ref().unwrap();
     assert_eq!((path, *line), (&src, 2));
     assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&src));
     paint(&mut app);
@@ -599,7 +599,7 @@ fn real_ssh_source_mapping() {
         |h| matches!(h,Hit::Variable(_,name,value,..) if name=="counter" && value=="42"),
     );
     app.debug_command("start");
-    wait_for(&mut app, |app| app.debug.phase == Phase::Idle);
+    wait_for(&mut app, |app| app.native_debug.phase == Phase::Idle);
 }
 
 #[test]
@@ -608,48 +608,48 @@ fn debug_large_thread_menu_scrolls_without_activating_underlying_controls() {
     use winit::keyboard::NamedKey;
     let mut app = blank_app(false);
     app.debug_command("panel");
-    app.debug.phase = Phase::Paused;
-    app.debug.threads = (1..=200)
+    app.native_debug.phase = Phase::Paused;
+    app.native_debug.threads = (1..=200)
         .map(|i| Json::object([("id", Json::Number(f64::from(i)))]))
         .collect();
     paint(&mut app);
     let open = target(&app, |a| matches!(a, Hit::Threads));
     click(&mut app, open);
     paint(&mut app);
-    assert!(app.debug.menu.as_ref().unwrap().rows < 200);
+    assert!(app.native_debug.menu.as_ref().unwrap().rows < 200);
     assert!(app.debug_wheel(10.));
     paint(&mut app);
-    assert_eq!(app.debug.menu.as_ref().unwrap().offset, 10);
+    assert_eq!(app.native_debug.menu.as_ref().unwrap().offset, 10);
     assert!(app.debug_menu_key(NamedKey::End));
     paint(&mut app);
     let last = target(&app, |a| matches!(a, Hit::Thread(200)));
     assert!(app.layout.window.contains(last.0, last.1));
     assert!(app.debug_menu_key(NamedKey::Enter));
-    assert_eq!(app.debug.thread, Some(200));
-    assert!(app.debug.menu.is_none());
+    assert_eq!(app.native_debug.thread, Some(200));
+    assert!(app.native_debug.menu.is_none());
     paint(&mut app);
     let close = target(&app, |a| matches!(a, Hit::Close));
     click(&mut app, open);
     paint(&mut app);
     click(&mut app, close);
     paint(&mut app);
-    assert!(app.debug.menu.is_none());
+    assert!(app.native_debug.menu.is_none());
     target(&app, |a| matches!(a, Hit::Close));
 }
 
 #[test]
 fn debug_restore_from_disk_reopens_breakpoints_and_docks_without_a_session() {
-    use crate::app::debug::Input;
+    use crate::app::native_debug::Input;
     let dir = sample_folder("debug-restore-from-disk");
     let src = dir.join("short.rs");
     let file = dir.join("state.json");
     let mut first = app_with(&src, false);
     first.toggle_debug_breakpoint(1);
     let path = first.editor.active().unwrap().path.clone().unwrap();
-    first.debug.input = Some(Input::Point(path.clone(), 1, 0));
-    first.debug.field.set_text("count > 2");
+    first.native_debug.input = Some(Input::Point(path.clone(), 1, 0));
+    first.native_debug.field.set_text("count > 2");
     first.submit_debug_input();
-    first.debug.layout.place(
+    first.native_debug.layout.place(
         DebugView::Variables,
         Placement::Split(DebugDock::RightSidebar),
     );
@@ -672,9 +672,9 @@ fn debug_restore_from_disk_reopens_breakpoints_and_docks_without_a_session() {
     assert_eq!(point.line, 1);
     assert_eq!(point.condition.as_deref(), Some("count > 2"));
     assert!(point.enabled && !point.verified);
-    assert_eq!(next.debug.layout.right[0].current(), DebugView::Variables);
-    assert_eq!(next.debug.phase, Phase::Idle);
-    assert!(next.debug.execution.is_none());
+    assert_eq!(next.native_debug.layout.right[0].current(), DebugView::Variables);
+    assert_eq!(next.native_debug.phase, Phase::Idle);
+    assert!(next.native_debug.execution.is_none());
     drop(next);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -682,7 +682,7 @@ fn debug_restore_from_disk_reopens_breakpoints_and_docks_without_a_session() {
 #[test]
 #[ignore = "requires LLDB_DAP, a C++ compiler (MSVC developer shell on Windows) and permission to debug a child"]
 fn debug_cpp_inspector_edits_nested_members_and_pages_memory() {
-    use crate::app::debug::{Input, inspect::Action as Inspect, string};
+    use crate::app::native_debug::{Input, inspect::Action as Inspect, string};
     use std::process::Command;
 
     let dir = sample_folder("debug-cpp-inspector");
@@ -737,8 +737,8 @@ int main() {
         &mut app,
         (approve.x + approve.w / 2., approve.y + approve.h / 2.),
     );
-    wait_for(&mut app, |app| !app.debug.variables.is_empty());
-    assert_eq!(app.debug.execution.as_ref().unwrap().1, line);
+    wait_for(&mut app, |app| !app.native_debug.variables.is_empty());
+    assert_eq!(app.native_debug.execution.as_ref().unwrap().1, line);
     paint(&mut app);
 
     // Click the checkboxes, not the adjacent source navigation target.
@@ -769,11 +769,11 @@ int main() {
             .unwrap()
             .verified
     });
-    let initial = app.debug.filters[0].2;
+    let initial = app.native_debug.filters[0].2;
     for expected in [!initial, initial] {
         let filter = target(&app, |h| matches!(h, Hit::Filter(0)));
         click(&mut app, filter);
-        assert_eq!(app.debug.filters[0].2, expected);
+        assert_eq!(app.native_debug.filters[0].2, expected);
         paint(&mut app);
     }
 
@@ -783,7 +783,7 @@ int main() {
     );
     click(&mut app, packet);
     let has_answer = |app: &App, expected: &str| {
-        app.debug
+        app.native_debug
             .variables
             .values()
             .flatten()
@@ -803,12 +803,12 @@ int main() {
     );
     click(&mut app, set);
     assert_eq!(app.focus, Focus::DebugInput);
-    app.debug.field.set_text("73");
+    app.native_debug.field.set_text("73");
     app.submit_debug_input();
     wait_for(&mut app, |app| has_answer(app, "73"));
     paint(&mut app);
 
-    if app.debug.supports_memory_read() {
+    if app.native_debug.supports_memory_read() {
         let data = target(
             &app,
             |h| matches!(h, Hit::Variable(_, name, _, _, addr) if name == "data" && !addr.is_empty()),
@@ -817,38 +817,53 @@ int main() {
         paint(&mut app);
         let inspect = target(&app, |h| matches!(h, Hit::Inspect(Inspect::ViewMemory(_))));
         click(&mut app, inspect);
-        wait_for(&mut app, |app| app.debug.inspect.page.is_some());
-        assert_eq!(app.debug.inspect.page.as_ref().unwrap().bytes[0], b'A');
+        wait_for(&mut app, |app| app.native_debug.inspect.page.is_some());
+        assert_eq!(app.native_debug.inspect.page.as_ref().unwrap().bytes[0], b'A');
         shoot_if_asked(&mut app, "debug-cpp-memory");
         let area = target(&app, |h| matches!(h, Hit::Area(DebugView::Memory)));
         app.on_mouse_move(area.0, area.1);
-        let columns = app.debug.inspect.columns;
+        let columns = app.native_debug.inspect.columns;
         assert!(columns > 0);
         for (offset, byte) in [(512, b'B'), (0, b'A')] {
-            let rows = (offset - app.debug.inspect.offset) / columns as i64;
+            let rows = (offset - app.native_debug.inspect.offset) / columns as i64;
             assert!(app.debug_wheel(rows as f32));
             wait_for(&mut app, |app| {
-                app.debug
+                app.native_debug
                     .inspect
                     .page
                     .as_ref()
                     .is_some_and(|p| p.start == offset)
             });
-            assert_eq!(app.debug.inspect.page.as_ref().unwrap().bytes[0], byte);
+            assert_eq!(app.native_debug.inspect.page.as_ref().unwrap().bytes[0], byte);
             paint(&mut app);
         }
     }
     let resume = target(&app, |h| matches!(h, Hit::Cmd("start")));
     click(&mut app, resume);
-    wait_for(&mut app, |app| app.debug.phase == Phase::Idle);
+    wait_for(&mut app, |app| app.native_debug.phase == Phase::Idle);
     assert!(
-        app.debug
+        app.native_debug
             .console
             .iter()
             .any(|(_, line)| line.contains("accepted edit")),
         "{:?}",
-        app.debug.console
+        app.native_debug.console
     );
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shared_debug_keys_follow_the_selected_debugger() {
+    use winc_keymap::Action;
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    for (enabled, visible, native) in [(false, false, true), (true, false, false), (true, true, true)] {
+        app.config.debug_enabled = Some(enabled);
+        app.native_debug.visible = visible;
+        let expected = if native { Action::DebugStart } else { Action::StartDebugging };
+        assert_eq!(app.keyboard_action(Action::StartDebugging), expected);
+        let expected = if native { Action::DebugToggleBreakpoint } else { Action::ToggleBreakpoint };
+        assert_eq!(app.keyboard_action(Action::ToggleBreakpoint), expected);
+    }
 }

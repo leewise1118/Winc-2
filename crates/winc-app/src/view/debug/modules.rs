@@ -1,8 +1,8 @@
 //! The module list uses the live query while the filter is being edited.
-use crate::app::debug::{Action, Input, inspect::Action as Inspect};
+use crate::app::native_debug::{Action, Input, inspect::Action as Inspect};
 use crate::app::{App, Focus};
 use crate::icons;
-use crate::theme::{BUTTON_SMALL, RADIUS_ROW};
+use winc_theme::{BUTTON_SMALL, RADIUS_ROW};
 use crate::view::{ellipsize, ui_text_small};
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_i18n::t;
@@ -39,7 +39,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, rect: Rect) {
         BUTTON_SMALL,
     );
     let field = Rect::new(bar.x, bar.y, refresh.x - bar.x - 4., h);
-    let filter = app.debug.inspect.filter.clone();
+    let filter = app.native_debug.inspect.filter.clone();
     let value = if filter.is_empty() {
         t!("debug-modules-filter")
     } else {
@@ -61,12 +61,12 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, rect: Rect) {
     let wide = body.w > app.fonts.ui_small * 56.;
     let height = line * if wide { 2. } else { 3. } + 5.;
     let rows = (body.h / height).floor().max(1.) as usize;
-    app.debug.inspect.module_rows = rows;
+    app.native_debug.inspect.module_rows = rows;
     let editing =
-        app.focus == Focus::DebugInput && app.debug.input == Some(Input::Inspect(Inspect::Filter));
-    let pending = app.debug.field.text().trim();
+        app.focus == Focus::DebugInput && app.native_debug.input == Some(Input::Inspect(Inspect::Filter));
+    let pending = app.native_debug.field.text().trim();
     let live = editing && pending != filter;
-    let state = &app.debug.inspect;
+    let state = &app.native_debug.inspect;
     let query = if live { pending } else { filter.as_str() }.to_lowercase();
     let matches = || state.modules.iter().filter(|m| m.matches(&query));
     let count = matches().count();
