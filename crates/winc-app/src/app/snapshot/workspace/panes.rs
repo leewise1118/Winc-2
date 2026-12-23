@@ -421,6 +421,33 @@ fn agent_cursor(app: &mut App, r: cpui_render::Rect, expected: winit::window::Cu
 }
 
 #[test]
+fn agent_palette_shortcut_preserves_draft() {
+    let dir = sample_folder("agent-palette");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    crate::keymap::install(crate::keymap::Preset::VsCode, &Default::default());
+    let key = if cfg!(target_os = "macos") {
+        "shift+cmd+p"
+    } else {
+        "ctrl+shift+p"
+    };
+    for action in [
+        Action::ToggleAgent,
+        Action::AgentToEditor,
+        Action::SplitAgent,
+    ] {
+        app.run_action(action);
+        paint(&mut app);
+        assert!(app.agent_focused());
+        app.conversation.input.set_text("draft");
+        assert!(!app.agent_palette_shortcut(crate::keymap::parse_spec("ctrl+c").unwrap().0));
+        assert!(app.agent_palette_shortcut(crate::keymap::parse_spec(key).unwrap().0));
+        assert!(app.overlays.picker.open && app.picker_lists_commands());
+        app.close_picker();
+        assert_eq!(app.conversation.input.text(), "draft");
+    }
+}
+
+#[test]
 fn agent_tab_after_markdown_preview_receives_clicks() {
     let dir = sample_folder("agent-preview-return");
     let path = dir.join("notes.md");

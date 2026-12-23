@@ -240,6 +240,9 @@ impl App {
             && !self.pointer.modifiers.alt_key()
             && self.overlays.alert.is_none()
         {
+            if stroke.is_some_and(|key| self.agent_palette_shortcut(key)) {
+                return;
+            }
             if self
                 .session_panel(self.agent_in_editor())
                 .is_some_and(|(_, overlay)| overlay)
@@ -442,6 +445,13 @@ impl App {
         self.pointer.modifiers.alt_key()
             && !self.pointer.modifiers.control_key()
             && stroke().is_some_and(|stroke| self.binds(stroke))
+    }
+
+    // 只放行命令面板的键位，避免编辑器快捷键抢走 Agent 的输入和选区操作。
+    pub(in crate::app) fn agent_palette_shortcut(&mut self, stroke: Stroke) -> bool {
+        matches!(self.lookup_shortcut(stroke, None), Lookup::Run(actions)
+            if actions.first() == Some(&Action::ShowCommands))
+            && self.on_shortcut(stroke)
     }
 
     /// 应用是否在当前的上下文中绑定了按键 `stroke`，含两步组合键的第一步。
