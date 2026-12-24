@@ -437,6 +437,52 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Pixels, String> {
     decode(format, bytes, KEEP_MAX).map(|(pixels, _)| pixels)
 }
 
+/// Builds a bounded, metadata-free PNG from an authorized PNG or JPEG.
+///
+/// # Errors
+/// Rejects unsupported, malformed or oversized input and excessive encoded output.
+pub fn mobile_preview(bytes: &[u8], edge: u32) -> Result<Vec<u8>, String> {
+    if !matches!(edge, 480 | 1600) || bytes.len() > 16 * 1024 * 1024 {
+        return Err("size".into());
+    }
+    let (width, height) = match sniff(bytes) {
+        Some("PNG") => {
+            let mut decoder = png::Decoder::new(Cursor::new(bytes));
+            let info = decoder.read_header_info().map_err(|_| "header")?;
+            (info.width, info.height)
+        }
+        Some("JPEG") => jpeg_size(bytes)?,
+        _ => return Err("format".into()),
+    };
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 16_000_000 {
+        return Err("pixels".into());
+    }
+    let mut pixels = decode_bytes(bytes)?;
+    let max = pixels.width.max(pixels.height);
+    if max > edge {
+        pixels = resize(
+            &pixels,
+            (pixels.width * edge / max).max(1),
+            (pixels.height * edge / max).max(1),
+        );
+    }
+    let mut data = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut data, pixels.width, pixels.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|_| "encode")?;
+        writer
+            .write_image_data(&pixels.rgba)
+            .map_err(|_| "encode")?;
+        writer.finish().map_err(|_| "encode")?;
+    }
+    if data.len() > 12 * 1024 * 1024 {
+        return Err("size".into());
+    }
+    Ok(data)
+}
+
 /// 解压 zlib 流，输出字节数不超过 `limit`。
 ///
 /// # Errors
@@ -771,7 +817,6 @@ fn decode_jpeg_fitted(bytes: &[u8], max: u32) -> Result<(Pixels, (u32, u32)), St
 }
 
 /// 只读 JPEG 的头，返回图片大小；大小不合要求（见 [`check_size`]）时返回原因。
-#[cfg(target_os = "macos")]
 fn jpeg_size(bytes: &[u8]) -> Result<(u32, u32), String> {
     use zune_jpeg::zune_core::bytestream::ZCursor;
 

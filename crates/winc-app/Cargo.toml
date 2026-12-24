@@ -13,6 +13,8 @@ winc-emoji.workspace = true
 winc-backend.workspace = true
 winc-config.workspace = true
 winc-acp.workspace = true
+winc-bridge = { path = "../winc-bridge" }
+winc-protocol = { path = "../winc-protocol" }
 winc-core.workspace = true
 winc-syntax.workspace = true
 cpui-render.workspace = true
@@ -132,6 +134,7 @@ arboard = { workspace = true, features = ["image-data"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+png.workspace = true
 winc-backend = { workspace = true, features = ["test-support"] }
 winc-editor = { workspace = true, features = ["test-support"] }
 winc-search.workspace = true

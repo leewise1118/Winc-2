@@ -792,6 +792,7 @@ impl App {
             UserEvent::NativeDebugApproved(ok) => self.debug_approved(ok),
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::Agent => self.poll_agent(),
+            UserEvent::Mobile => self.poll_mobile(),
             UserEvent::AcpProbe(id, ok) => self.acp_result(id, ok),
             UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::LspInstallChecked(result) => self.lsp_installed(&result),

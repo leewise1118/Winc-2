@@ -1,0 +1,8 @@
+{"type":"hello","v":1,"epoch":"e1","after":40}
+{"type":"ready","epoch":"e1","session":"s1","seq":40,"state":"idle","revision":8,"can_control":true}
+{"type":"prompt.send","id":"q1","epoch":"e1","session":"s1","revision":8,"text":"只修复这个测试，再跑一次"}
+{"type":"ack","id":"q1","status":"queued","turn":"t9"}
+{"type":"message.upsert","seq":41,"message":{"id":"m9","turn":"t9","role":"user","source":"mobile","text":"只修复这个测试，再跑一次"}}
+{"type":"turn.state","seq":42,"turn":"t9","state":"running","revision":9}
+{"type":"message.append","seq":43,"id":"m10","turn":"t9","role":"assistant","text":"正在检查失败用例。"}
+{"type":"turn.cancel","id":"q2","epoch":"e1","session":"s1","turn":"t9"}

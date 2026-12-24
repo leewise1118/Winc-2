@@ -424,7 +424,15 @@ impl Conversation {
         }
         self.messages[t.row].1 = t.body();
         self.transcript.blocks.truncate(t.row);
-        if t.status == "completed" && (t.kind == "execute" || !t.terminal.is_empty()) {
+        let check = t.status == "completed" && (t.kind == "execute" || !t.terminal.is_empty());
+        let summary = match t.status.as_str() {
+            "completed" => "工具调用完成",
+            "failed" => "工具调用失败",
+            _ => "正在调用工具",
+        };
+        let row = t.row;
+        self.mobile_summary(row, winc_protocol::Role::Tool, summary);
+        if check {
             self.check_observed();
         }
     }

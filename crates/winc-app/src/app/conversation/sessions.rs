@@ -121,6 +121,9 @@ impl Conversation {
                 self.archived = false;
                 self.turn_start = self.messages.len();
                 self.display_prompt(&prompt);
+                if let Some(m) = &mut self.mobile {
+                    m.service.session.start(&prompt.blocks[0], winc_protocol::Source::Desktop);
+                }
                 self.turn_clock = Some(std::time::Instant::now());
                 self.busy = true;
                 self.followed = None;
@@ -359,7 +362,7 @@ impl App {
             }
         }
     }
-    fn park_conversation(&mut self, keep_empty: bool) {
+    pub(super) fn park_conversation(&mut self, keep_empty: bool) {
         let c = &mut self.conversation;
         let profile = c.controls.profile.clone();
         let follow = c.controls.follow;
@@ -374,6 +377,7 @@ impl App {
             c.controls.menu.clear();
             c.controls.popup.clear();
             c.transcript = Default::default();
+            c.mobile = None;
             self.agent_sessions.push(std::mem::take(c))
         } else {
             *c = Conversation::default()
@@ -399,6 +403,7 @@ impl App {
     pub(super) fn switch_session(&mut self, index: usize) {
         if let Some(other) = self.agent_sessions.get_mut(index) {
             self.conversation.controls.popup.clear();
+            self.conversation.mobile = None;
             std::mem::swap(&mut self.conversation, other);
             if !self.conversation.started && self.conversation.workspace.is_some() {
                 self.start_agent(false);

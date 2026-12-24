@@ -5,6 +5,7 @@ pub(crate) use display::Detail;
 pub(crate) mod config;
 pub(crate) mod controls;
 mod history;
+mod mobile;
 mod pictures;
 mod navigation;
 mod panel_state;
@@ -26,6 +27,7 @@ pub(crate) struct Permission {
     diff: Tool,
     tool_id: Option<String>,
     pub(crate) choices: Vec<(String, String)>,
+    once_index: Option<usize>,
     allow_index: Option<usize>,
 }
 
@@ -65,6 +67,7 @@ fn auto_approve_option(options: &[(String, String, Option<String>)]) -> Option<u
 use activity::Tool;
 #[derive(Default)]
 pub(crate) struct Conversation {
+    mobile: Option<mobile::Sharing>,
     custom_title: Option<String>,
     deleted: bool,
     sidebar_id: std::sync::OnceLock<u64>,
@@ -232,6 +235,7 @@ impl Conversation {
             .1
             .push_str(&format!(" · {}", choice.map_or("cancelled", |v| &v.0)));
         self.transcript.blocks.truncate(p.row);
+        self.mobile_permission(p.row, false);
         self.buttons.clear();
     }
     fn cancel_permissions(&mut self) {
@@ -255,11 +259,14 @@ impl Conversation {
             && !self.stopping
             && let Some(client) = &self.client
         {
-            self.stopping = true;
-            self.status = client.cancel().map_or_else(
-                |e| e.to_string(),
-                |()| winc_i18n::t!("workspace-agent-stopping").into(),
-            );
+            match client.cancel() {
+                Ok(()) => {
+                    self.stopping = true;
+                    self.status = winc_i18n::t!("workspace-agent-stopping").into();
+                    self.mobile_state(winc_protocol::State::Stopping);
+                }
+                Err(e) => self.status = e.to_string(),
+            }
         }
     }
     pub(crate) fn show_pulse(&self) -> bool {
@@ -351,6 +358,7 @@ impl Conversation {
                         ))
                     })
                     .collect();
+                let once_index=raw_choices.iter().position(|v| v.2.as_deref()==Some("allow_once"));
                 let allow_index = auto_approve_option(&raw_choices);
                 let choices: Vec<_> = raw_choices
                     .into_iter()
@@ -403,6 +411,7 @@ impl Conversation {
                     Permission {
                         row,
                         choices,
+                        once_index,
                         allow_index,
                         command,
                         directory,
@@ -410,6 +419,7 @@ impl Conversation {
                         tool_id,
                     },
                 );
+                self.mobile_permission(row, true);
                 if cancel {
                     self.choose(&id, usize::MAX)
                 } else if self.controls.full_access
@@ -551,6 +561,7 @@ impl Conversation {
                     self.failed = true;
                     return;
                 }
+                self.mobile_connected(&session_id);
                 self.controls.readonly = false;
                 self.status = match self.resume.take() {
                     Some(old) if old == session_id => winc_i18n::t!("workspace-agent-restored"),
@@ -572,6 +583,11 @@ impl Conversation {
             {
                 self.finish_thought();
                 self.transcript.delta_at = Some(std::time::Instant::now());
+                let row = self
+                    .messages
+                    .len()
+                    .saturating_sub(usize::from(self.streaming));
+                self.mobile_delta(row, &text);
                 if self.streaming
                     && let Some((false, last)) = self.messages.last_mut()
                 {
@@ -600,6 +616,7 @@ impl Conversation {
                 } else {
                     stop_reason
                 };
+                self.mobile_state(winc_protocol::State::Idle);
                 self.archive();
             }
             Event::Error { message, stderr } => {
@@ -607,12 +624,15 @@ impl Conversation {
                 self.finish_activity(false);
                 self.finish_thought();
                 self.cancel_permissions();
+                if self.session.is_none() { self.mobile = None; }
+                self.mobile_state(winc_protocol::State::Failed);
                 self.status = message;
                 self.diagnostics = stderr;
                 self.failed = true;
                 self.busy = false;
             }
             Event::Disconnected { stderr } => {
+                self.mobile = None;
                 self.compaction = None;
                 self.finish_activity(false);
                 self.finish_thought();
@@ -854,6 +874,7 @@ impl App {
     }
     pub(in crate::app) fn restart_agent(&mut self, fresh: bool) {
         let c = &mut self.conversation;
+        c.mobile = None;
         c.stop();
         if fresh {
             let profile = c.controls.profile.clone();
@@ -1110,6 +1131,7 @@ impl App {
             }
             "/clear" if !self.conversation.busy => {
                 let c = &mut self.conversation;
+                c.mobile = None;
                 c.archive();
                 c.archived_prefix.append(&mut c.messages);
                 c.tools.clear();

@@ -170,6 +170,41 @@ fn header(app: &App, frame: &mut Frame<'_>, row: Rect, dock: Rect, split: Rect, 
     }
     draw_button(frame, p, git, row, git.contains(mouse.0, mouse.1), false);
     icons::compare(frame, center(git), p.text_muted, git);
+    let phone = App::agent_phone(row);
+    if phone.w >= 24. {
+        let online = app.conversation.dsh_online();
+        let color = if online {
+            p.git_added
+        } else if app.conversation.dsh_enabled() {
+            p.accent
+        } else {
+            p.text_muted
+        };
+        draw_button(
+            frame,
+            p,
+            phone,
+            row,
+            phone.contains(mouse.0, mouse.1),
+            false,
+        );
+        if online {
+            frame.rect_clipped(phone.inset(1., 1.), 7., color.alpha(0.16), row);
+        }
+        let (x, y) = center(phone);
+        frame.stroke_rounded(
+            Rect::new(x - 5.5, y - 9., 11., 18.),
+            2.5,
+            cpui_render::StrokeStyle::new(1.6),
+            color,
+            phone,
+        );
+        frame.rect_clipped(Rect::new(x - 2., y + 5.5, 4., 1.5), 0.75, color, phone);
+        if online {
+            frame.rect_clipped(Rect::new(x + 3., y - 12., 10., 10.), 5., p.popup_bg, phone);
+            frame.rect_clipped(Rect::new(x + 4., y - 11., 8., 8.), 4., color, phone);
+        }
+    }
     for r in [dock, split] {
         draw_button(frame, p, r, row, r.contains(mouse.0, mouse.1), false);
     }
@@ -254,9 +289,7 @@ fn composer(
     let mut widths = [0_f32; 3];
     for (i, w) in widths.iter_mut().enumerate() {
         if let Some(label) = controls.primary_label(i) {
-            *w = frame.measure(Font::ui(app.fonts.ui), label)
-                + 36.
-                + if i == 0 { 0. } else { 16. };
+            *w = frame.measure(Font::ui(app.fonts.ui), label) + 36. + if i == 0 { 0. } else { 16. };
         }
     }
     // Reserve room for short choices before clipping a long model name.
@@ -493,12 +526,7 @@ fn sessions(app: &App, frame: &mut Frame<'_>, side: Rect) {
         } else {
             None
         } {
-            frame.rect_clipped(
-                Rect::new(row.x + 1., row.y + 8., 4., 22.),
-                2.,
-                color,
-                list,
-            );
+            frame.rect_clipped(Rect::new(row.x + 1., row.y + 8., 4., 22.), 2., color, list);
         }
         let (profile, title) = app.session_label(slot);
         let name = title.trim();

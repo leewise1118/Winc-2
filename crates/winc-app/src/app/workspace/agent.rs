@@ -26,6 +26,7 @@ pub enum AgentHit {
     GitPreview,
     PatchPreview,
     New,
+    Phone,
     Dock,
     Split,
     Selector(usize),
@@ -189,10 +190,21 @@ impl App {
         (row, move_button, split)
     }
 
+    pub(crate) fn agent_phone(row: Rect) -> Rect {
+        if Self::dsh_available() {
+            Rect::new(row.right() - 152., row.y + 5., 30., 30.).intersect(row)
+        } else {
+            Rect::new(row.x, row.y, 0., 0.)
+        }
+    }
+    fn dsh_available() -> bool {
+        cfg!(all(windows, debug_assertions))
+            && std::env::var("WINC_MOBILE_LOCAL").as_deref() == Ok("1")
+    }
     pub(crate) fn agent_header_actions(&self,row: Rect) -> (Rect, Rect) {
         let start=if self.link.key.is_some(){4.}else{36.};
         (
-            Rect::new(row.x + start, row.y + 5., (row.w - 154. - start).clamp(0., 204.), 30.).intersect(row),
+            Rect::new(row.x + start, row.y + 5., (row.w - start - if Self::dsh_available() { 186. } else { 154. }).clamp(0., 204.), 30.).intersect(row),
             Rect::new(row.right() - 120., row.y + 5., 55., 30.).intersect(row),
         )
     }
@@ -200,7 +212,13 @@ impl App {
     pub(crate) fn agent_navigation(row: Rect) -> (Rect, Rect) {
         (
             Rect::new(row.x + 4., row.y + 5., 30., 30.).intersect(row),
-            Rect::new(row.right() - 152., row.y + 5., 30., 30.).intersect(row),
+            Rect::new(
+                row.right() - if Self::dsh_available() { 184. } else { 152. },
+                row.y + 5.,
+                30.,
+                30.,
+            )
+            .intersect(row),
         )
     }
 
@@ -248,6 +266,7 @@ impl App {
                 (split, Split),
                 (sessions, Sessions),
                 (new, New),
+                (Self::agent_phone(row), Phone),
                 (profile, Profile),
                 (git, GitPreview),
             ]
@@ -391,6 +410,7 @@ impl App {
             Dock => self.agent_to_editor(),
             Split => self.split_agent(),
             New => self.new_parallel(),
+            Phone => self.open_dsh(),
             Sessions if self.agent_sidebar.open => self.agent_sidebar.open = false,
             Sessions => self.agent_choice(crate::app::conversation::Choice::Sessions),
             CloseDrawer => self.agent_sidebar.open = false,

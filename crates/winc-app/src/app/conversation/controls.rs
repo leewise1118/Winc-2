@@ -395,7 +395,9 @@ impl App {
                     let key = setting.key.clone();
                     let result = match &key {
                         Key::Config(name) => client.set_config_option(sid, name, &mode_id),
-                        Key::Model | Key::Mode => client.set_option(sid, key == Key::Model, &mode_id),
+                        Key::Model | Key::Mode => {
+                            client.set_option(sid, key == Key::Model, &mode_id)
+                        }
                     };
                     match result {
                         Ok(n) => {
