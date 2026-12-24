@@ -197,7 +197,7 @@ impl App {
 
     /// 差异中选区所在的一侧和覆盖的行：可编辑时取右侧文档的选区，否则取只读选区；空的一侧上的
     /// 只读选区不算。
-    fn diff_selected_lines(&self, index: usize) -> Option<(usize, RangeInclusive<usize>)> {
+    pub(in crate::app) fn diff_selected_lines(&self, index: usize) -> Option<(usize, RangeInclusive<usize>)> {
         let view = self.editor.documents[index].diff.as_deref()?;
         if let Some(side) = view.editing {
             let source = self.diff_editing_doc(view)?;

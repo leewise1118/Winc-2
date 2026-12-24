@@ -283,7 +283,15 @@ impl App {
         if self.bars.prompt_kind.is_vim() {
             self.layout.status
         } else {
-            winc_layout::goto_bar(self.overlay_area(), self.bars.prompt_kind.takes_text())
+            let area = self.overlay_area();
+            let mut bar = winc_layout::goto_bar(area, self.bars.prompt_kind.takes_text());
+            if let crate::app::PromptKind::Review(note) = &self.bars.prompt_kind {
+                let y = note.y as f32 + self.fonts.line_height;
+                bar.y = if y + bar.h < area.bottom() { y } else {
+                    (note.y as f32 - bar.h - self.fonts.line_height).max(area.y)
+                };
+            }
+            bar
         }
     }
 

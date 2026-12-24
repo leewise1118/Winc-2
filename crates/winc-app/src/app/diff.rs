@@ -73,6 +73,7 @@ const DIFF_LINE_CHECK: f32 = 18.0;
 const DIFF_RIBBON: f32 = 24.0;
 /// 行号左右各留的空白（逻辑像素）。
 pub(crate) const DIFF_GUTTER_PAD: f32 = 10.0;
+pub(crate) const DIFF_COMMENT_WIDTH: f32 = 18.0;
 /// 单栏时加减号列的宽度（字符宽度的倍数）：一个字符宽度加少量间距。
 const DIFF_SIGN_CELLS: f32 = 1.5;
 /// 文字和文字区边缘之间的空白（逻辑像素）。
@@ -214,6 +215,7 @@ pub enum DiffTarget {
     Fold(usize),
     /// 已展开的一段未改动内容的收起标记，参数为未改动段的序号；点击后重新折叠。
     Refold(usize),
+    Comment(usize, usize),
     /// 一侧代码块的折叠箭头或行尾标记：（侧，块首行）。
     CodeFold(usize, usize),
     /// 提交说明条上展开、收起文件栏的按钮。
@@ -445,6 +447,7 @@ impl App {
                 self.clamp_scroll();
                 self.start_diff_fold(gap, true);
             }
+            DiffTarget::Comment(side, line) => self.begin_comment(Some((side, line))),
             DiffTarget::Refold(gap) => {
                 self.finish_diff_fold(true);
                 // 有过渡时折叠在过渡结束后写入；没有时立即折叠。

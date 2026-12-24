@@ -112,6 +112,7 @@ impl Conversation {
         24. * (steps
             + usize::from(!self.controls.plan.is_empty())
             + usize::from(self.has_review())
+            + usize::from(!self.comments.is_empty())
             + usize::from(bottom_bar)) as f32
     }
     pub(super) fn review_menu(&mut self) {

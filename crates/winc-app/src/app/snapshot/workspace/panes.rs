@@ -1209,6 +1209,99 @@ fn agent_symbol_context_and_session_menu() {
         let (_, input, send) = app.agent_parts(false);
         let original = app.conversation.input.text().to_owned();
         click(&mut app, (input.x + 15., input.y + 8.));
+#[test]
+fn agent_diff_comments_gutter_and_stale_file() {
+    use winc_editor::diff_view::{DiffSide, DiffView};
+    let dir = sample_folder("agent-review-gutter");
+    let mut app = app_with(&dir, false);
+    let path = dir.join("changed.txt");
+    std::fs::write(&path, "new").unwrap();
+    let lang = winc_syntax::detect("changed.txt");
+    let mut view = DiffView::new(
+        DiffSide::new("old", "old", None, lang),
+        DiffSide::new("new", "new", Some(path.clone()), lang),
+    );
+    view.repo_path = Some(path.clone());
+    app.show_compare("changed", view);
+    paint(&mut app);
+    let button = app.hits.diff.iter()
+        .find(|(_, t)| *t == crate::app::DiffTarget::Comment(1, 0))
+        .unwrap().0;
+    click(&mut app, (button.x + button.w / 2., button.y + button.h / 2.));
+    assert!(app.bars.goto_input.is_some());
+    app.bars.goto_input.as_mut().unwrap().insert("feedback");
+    app.submit_prompt();
+    assert_eq!(app.conversation.comments.len(), 1);
+    app.conversation.session = Some("local".into());
+    app.conversation.failed = false;
+    app.conversation.busy = true;
+    std::fs::write(path, "different").unwrap();
+    app.agent_submit();
+    assert!(app.conversation.queue.is_empty());
+    assert_eq!(app.conversation.comments.len(), 1);
+    assert!(app.conversation.status.contains(winc_i18n::t!("review-stale")));
+}
+
+#[test]
+fn agent_diff_comments_batch_and_guard_drafts() {
+    use crate::app::conversation::Choice;
+    use winc_editor::diff_view::{DiffSide, DiffView, ReadSelection};
+    let dir = sample_folder("agent-review-comments");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::ToggleAgent);
+    let c = &mut app.conversation;
+    c.failed = false;
+    c.busy = true;
+    c.session = Some("local".into());
+    c.input.insert("check tests");
+    let lang = winc_syntax::detect("demo.rs");
+    let path = dir.join("demo.rs");
+    std::fs::write(&path, "one\ntwo\n").unwrap();
+    let mut view = DiffView::new(
+        DiffSide::new("old", "old", None, lang),
+        DiffSide::new("new", "one\ntwo\n", Some(path.clone()), lang),
+    );
+    view.repo_path = Some(path.clone());
+    view.read_selection = Some(ReadSelection { side: 1, range: (0, 8) });
+    app.show_compare("demo", view);
+    app.begin_comment(None);
+    app.bars.goto_input.as_mut().unwrap().insert("keep both");
+    app.submit_prompt();
+    assert_eq!(app.conversation.comments.len(), 1);
+    assert_eq!(app.conversation.input.text(), "check tests");
+    app.agent_choice(Choice::EditComment(0));
+    app.bars.goto_input.as_mut().unwrap().set_text("keep both lines");
+    app.submit_prompt();
+    app.conversation.incoming(r#"{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","content":[{"type":"diff","path":"other.rs","oldText":"old","newText":"new"}]}}}"#);
+    app.agent_choice(Choice::Preview(0, 0));
+    app.begin_comment(Some((0, 0)));
+    app.bars.goto_input.as_mut().unwrap().insert("restore");
+    app.submit_prompt();
+    assert_eq!(app.conversation.comments.len(), 2);
+    app.agent_submit();
+    let body = &app.conversation.queue.front().unwrap().blocks[0];
+    assert!(body.contains("check tests") && body.contains("keep both lines"));
+    assert!(body.contains("demo.rs (new, snapshot lines 1-2)") && body.contains("> two"));
+    assert!(body.contains("other.rs (old, preview-relative lines 1-1)") && body.contains("restore"));
+    assert!(app.conversation.comments.is_empty());
+    app.new_parallel();
+    app.begin_comment(Some((0, 0)));
+    assert!(app.bars.goto_input.is_none());
+    app.agent_choice(Choice::Switch(0));
+    app.agent_choice(Choice::Preview(0, 0));
+    app.begin_comment(Some((1, 0)));
+    app.bars.goto_input.as_mut().unwrap().insert("revisit");
+    app.submit_prompt();
+    let log = app.agent_parts(false).0;
+    app.agent_choice(Choice::Comments);
+    app.show_agent_menu(log);
+    app.run_agent_menu(0);
+    let snapshot = app.editor.active().unwrap().diff.as_deref().unwrap();
+    assert_eq!(app.comment_at(snapshot, 1, 0), Some(0));
+    app.run_agent_menu(1);
+    assert!(app.conversation.comments.is_empty());
+}
+
         assert!(app.agent_sidebar.open);
         app.on_mouse_move(send.right() - 1., send.y + 5.);
         assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);

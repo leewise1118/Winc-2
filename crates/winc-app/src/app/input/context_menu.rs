@@ -637,6 +637,7 @@ pub enum MenuCommand {
     /// 两个文件的比较：把光标处的一段改动复制到右侧的文件。
     DiffCopyToRight,
     /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
+    DiffComment,
     GitRevertHunk,
     /// 文件树、标签上的文件：打开它的 Git 历史。
     FileHistory,

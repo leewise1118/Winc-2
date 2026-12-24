@@ -201,6 +201,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::GitIgnore(_, kind) => kind.label(),
         MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
         MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
+        MenuCommand::DiffComment => t!("review-add"),
         MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),
         MenuCommand::FileHistory => t!("menu-git-file-history"),
         MenuCommand::LogCheckout => t!("menu-log-checkout"),

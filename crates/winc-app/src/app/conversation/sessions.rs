@@ -176,7 +176,7 @@ impl Conversation {
         }
     }
     pub(super) fn draft(&self) -> bool {
-        !self.input.text().is_empty() || !self.chips.is_empty() || !self.extra.is_empty()
+        !self.comments.is_empty() || !self.input.text().is_empty() || !self.chips.is_empty() || !self.extra.is_empty()
     }
     pub(super) fn manage_queue(&mut self, i: usize, edit: bool) {
         if self.steering.is_some_and(|(_, id)| id == i) {

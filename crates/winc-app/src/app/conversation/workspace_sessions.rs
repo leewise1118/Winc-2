@@ -19,7 +19,7 @@ fn same(a: &Json, b: &Json) -> bool {
 }
 
 impl Conversation {
-    fn row_id(&self) -> u64 {
+    pub(in crate::app) fn row_id(&self) -> u64 {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         *self
             .sidebar_id

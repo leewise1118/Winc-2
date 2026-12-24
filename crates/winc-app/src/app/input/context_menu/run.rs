@@ -241,6 +241,11 @@ impl App {
                 }
             }
             // 和快捷键走同一条路：光标在右侧时由右侧的文档执行，只读的一侧有选区时复制这一侧。
+            MenuTarget::Diff(id, _) if matches!(command, MenuCommand::DiffComment) => {
+                if self.editor.active().map(|d| d.id) == Some(id) {
+                    self.begin_comment(None);
+                }
+            }
             MenuTarget::Diff(id, _) => {
                 if self.editor.active().map(|d| d.id) == Some(id)
                     && let Some(action) = command.action()

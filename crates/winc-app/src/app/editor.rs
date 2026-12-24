@@ -72,6 +72,7 @@ pub(crate) struct InputBars {
 pub enum PromptKind {
     /// 跳转到行（`⌃G`）。
     GoTo,
+    Review(Box<super::conversation::annotations::Comment>),
     /// 十六进制视图里转到偏移（`⌃G`）。
     GoToOffset,
     /// 储藏改动的说明（可为空）。
@@ -103,7 +104,8 @@ impl PromptKind {
     pub fn takes_text(&self) -> bool {
         matches!(
             self,
-            Self::Stash
+            Self::Review(_)
+                | Self::Stash
                 | Self::StashFiles { .. }
                 | Self::RenameBranch { .. }
                 | Self::NewChangelist { .. }

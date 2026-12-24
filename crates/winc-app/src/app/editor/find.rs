@@ -806,6 +806,7 @@ impl App {
         match std::mem::replace(&mut self.bars.prompt_kind, PromptKind::GoTo) {
             PromptKind::GoTo => self.goto_line(&input),
             PromptKind::GoToOffset => self.go_to_offset(&input),
+            PromptKind::Review(note) => self.save_comment(*note, &input),
             PromptKind::Stash => self.git_stash(&input),
             PromptKind::StashFiles { root, paths } => self.git_stash_files(root, &input, paths),
             PromptKind::RenameBranch { old } => self.git_rename_branch(old, &input),

@@ -12,7 +12,7 @@ pub(super) fn mime(path: &Path) -> Option<&'static str> {
 }
 impl Conversation {
     pub(crate) fn has_prompt(&self) -> bool {
-        !self.input.text().trim().is_empty()
+        !self.comments.is_empty() || !self.input.text().trim().is_empty()
             || self.chips.iter().any(|chip| mime(&chip.path).is_some())
     }
 

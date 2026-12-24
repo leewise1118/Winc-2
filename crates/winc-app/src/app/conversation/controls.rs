@@ -13,6 +13,10 @@ pub(crate) enum Choice {
     File(PathBuf),
     Reference(String),
     Snapshot(String, String),
+    Comments,
+    Comment(usize),
+    EditComment(usize),
+    DeleteComment(usize),
     GitDiff,
     Symbol(Chip),
     Preview(usize, usize),
@@ -270,7 +274,7 @@ impl App {
         let anchor = controls.anchor.take();
         let submenu = matches!(
             choice,
-            Choice::History | Choice::Archived | Choice::Options(_)
+            Choice::Comment(_) | Choice::History | Choice::Archived | Choice::Options(_)
         );
         self.agent_choice(choice);
         if submenu && let Some(rect) = anchor {
@@ -490,6 +494,15 @@ impl App {
             Choice::Record(record) => self.open_record(&record),
             Choice::Resume => self.restart_agent(false),
             Choice::Review => c.review_menu(),
+            Choice::Comments => c.comment_menu(),
+            Choice::Comment(i) => self.visit_comment(i),
+            Choice::EditComment(i) => self.edit_comment(i),
+            Choice::DeleteComment(i) => {
+                if i < c.comments.len() {
+                    c.comments.remove(i);
+                    self.request_redraw();
+                }
+            }
             Choice::Change(path, hunk, accept) => self.review_change(path, hunk, accept),
         }
         self.request_redraw();

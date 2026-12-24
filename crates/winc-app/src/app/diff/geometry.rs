@@ -112,7 +112,13 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
     }
     let lines = view.old.text.len_lines().max(view.new.text.len_lines());
     let digits = lines.to_string().len().max(2) as f32;
-    let gutter_w = (digits * cell + 2.0 * DIFF_GUTTER_PAD).round();
+    // Reserve a separate target so a comment never obscures line numbers or staging controls.
+    let review = if view.review_origin.is_some() || view.repo_path.is_some() {
+        super::DIFF_COMMENT_WIDTH
+    } else {
+        0.
+    };
+    let gutter_w = (digits * cell + 2.0 * DIFF_GUTTER_PAD + review).round();
     let column = |x: f32, w: f32| Rect::new(x, body.y, w, body.h);
     if view.is_unified() {
         // 单栏：「»」、修改前的行号、修改后的行号、逐行追溯（开着时）、勾选框、加减号（行勾选框与
@@ -168,7 +174,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
         0.0
     };
     let inner_pad = line_w.max(DIFF_GUTTER_PAD);
-    let gutter_w = (digits * cell + inner_pad + DIFF_SPLIT_NUMBER_GAP).round();
+    let gutter_w = (digits * cell + inner_pad + DIFF_SPLIT_NUMBER_GAP + review).round();
     let outer = |buttons: bool| {
         if buttons {
             DIFF_SPLIT_BUTTONS
@@ -211,7 +217,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
             DiffPane {
                 rect: column(right_blame.x, (editor.right() - right_blame.x).max(0.0)),
                 gutter: right_gutter,
-                number_end: right_gutter.right() - DIFF_SPLIT_NUMBER_GAP,
+                number_end: right_gutter.right() - DIFF_SPLIT_NUMBER_GAP - review,
                 blame: right_blame,
                 text: right_text,
             },

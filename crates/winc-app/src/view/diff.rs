@@ -676,6 +676,34 @@ fn draw_body(
                 draw_line_number(app, frame, &parts.panes[LEFT], line, baseline, &mut number);
             }
             draw_line_number(app, frame, &pane, line, baseline, &mut number);
+            if app.can_comment(view) {
+                let gutter = pane.gutter;
+                let target = DiffTarget::Comment(side, line);
+                let size = lh.min(16.);
+                let x = if unified {
+                    gutter.x + crate::app::diff::DIFF_GUTTER_PAD
+                } else if side == LEFT {
+                    gutter.x
+                } else {
+                    pane.number_end
+                };
+                let width = crate::app::diff::DIFF_COMMENT_WIDTH;
+                let hit = Rect::new(x, y, width, lh).intersect(gutter).intersect(body);
+                let button = Rect::new(x + (width - size) / 2., y + (lh - size) / 2., size, size);
+                let (mx, my) = app.mouse();
+                let marked = app.comment_at(view, side, line).is_some();
+                if marked || (my >= y && my < y + lh && pane.rect.contains(mx, my)) {
+                    frame.rect_clipped(button, 4., p.accent, hit);
+                    if marked {
+                        frame.rect_clipped(
+                            button.inset(size * 0.33, size * 0.33), 3., p.popup_bg, hit,
+                        );
+                    } else {
+                        icons::plus(frame, center(button), 10., p.popup_bg, hit);
+                    }
+                }
+                hits.push((hit, target));
+            }
 
             let fold = (side, line, foldable[side].binary_search(&line).is_ok());
             code_fold::draw_arrow(app, frame, view, (&pane, body), fold, y, hits);

@@ -519,7 +519,9 @@ impl App {
             );
             let left = DiffSide::new("−", &d.before, None, language);
             let right = DiffSide::new("+", &d.after, None, language);
-            self.show_compare(&title, DiffView::new(left, right));
+            let mut view = DiffView::new(left, right);
+            view.review_origin = Some((self.conversation.row_id(), self.conversation.cwd.join(&d.path), true));
+            self.show_compare(&title, view);
         }
     }
     pub(super) fn tool_actions(&mut self, row: usize, diff: bool) {

@@ -11,6 +11,7 @@ mod navigation;
 mod panel_state;
 mod references;
 mod review;
+pub(crate) mod annotations;
 mod sessions;
 mod workspace_sessions;
 pub(crate) mod tray;
@@ -67,6 +68,7 @@ fn auto_approve_option(options: &[(String, String, Option<String>)]) -> Option<u
 use activity::Tool;
 #[derive(Default)]
 pub(crate) struct Conversation {
+    pub(crate) comments: Vec<annotations::Comment>,
     mobile: Option<mobile::Sharing>,
     restore_dsh: bool,
     custom_title: Option<String>,
@@ -700,7 +702,9 @@ impl App {
         let language = winc_syntax::detect(&title);
         let left = DiffSide::new("Baseline", old, None, language);
         let right = DiffSide::new(title.clone(), new, Some(path.to_owned()), language);
-        self.show_compare(&title, DiffView::new(left, right));
+        let mut view = DiffView::new(left, right);
+        view.review_origin = Some((self.conversation.row_id(), path.to_owned(), false));
+        self.show_compare(&title, view);
     }
     pub(in crate::app) fn attach_agent_context(&mut self) {
         let Some(doc) = self.editor.active() else {
@@ -830,6 +834,7 @@ impl App {
             blocks.push(format!("{kind}\n{output}"));
         }
         Ok(blocks)
+        self.append_review_comments(&mut blocks[0])?;
     }
     fn read_agent_file(&self, line: &str) -> bool {
         let Some(msg) = Json::parse(line) else {
@@ -1160,6 +1165,9 @@ impl App {
             Err(e) => {
                 self.conversation.status = e;
                 return;
+                if !self.conversation.comments.is_empty() {
+                    self.flash(&e);
+                }
             }
         };
         let c = &mut self.conversation;
@@ -1182,6 +1190,7 @@ impl App {
         });
         let queued = c.next_prompt;
         c.next_prompt += 1;
+        c.comments.clear();
         c.controls.menu.clear();
         c.controls.query.clear();
         c.input = TextField::multiline();
@@ -1216,6 +1225,9 @@ impl App {
         }
         if c.has_review() {
             bars.push((c.review_title(), Choice::Review))
+        if !c.comments.is_empty() {
+            bars.push((winc_i18n::t!("review-pending", count = c.comments.len()), Choice::Comments));
+        }
         }
         if !c.controls.plan.is_empty() {
             bars.push((

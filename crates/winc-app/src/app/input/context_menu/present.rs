@@ -780,7 +780,13 @@ impl App {
                         MenuEntry::Item(MenuCommand::DiffCopyToRight, on_hunk),
                     ]
                 } else {
-                    diff_menu(right, self.diff_caret_hunk().is_some(), blame)
+                    let mut menu = diff_menu(right, self.diff_caret_hunk().is_some(), blame);
+                    if self.editor.active().and_then(|d| d.diff.as_deref())
+                        .is_some_and(|v| self.can_comment(v)) {
+                        menu.push(MenuEntry::Separator);
+                        menu.push(MenuEntry::Item(MenuCommand::DiffComment, true));
+                    }
+                    menu
                 }
             }
             &MenuTarget::DiffGutter(id) => {

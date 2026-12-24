@@ -392,6 +392,9 @@ pub struct DiffView {
     ///
     /// 按块提交时据此找到提交视图中的文件。
     pub repo_path: Option<PathBuf>,
+    /// Review owner, original path and whether the displayed text is a tool fragment.
+    /// Independent of editable disk paths, including for read-only previews.
+    pub review_origin: Option<(u64, PathBuf, bool)>,
     /// 只读快照对应的文件路径，例如历史版本或与自身比较的文件（见 [`DiffView::file_path`]）。
     pub snapshot_path: Option<PathBuf>,
     /// 标题栏上方的提交说明条：差异来自日志里的提交时有。
@@ -466,6 +469,7 @@ impl DiffView {
             read_selection: None,
             keys,
             repo_path: None,
+            review_origin: None,
             snapshot_path: None,
             banner: None,
             panel: 0.0,
