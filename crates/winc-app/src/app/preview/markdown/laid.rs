@@ -22,10 +22,18 @@ pub(crate) fn embedded_block(
     frame: &mut Frame<'_>,
     key: Key,
     block: &winc_preview::markdown::Block,
+    transcript: bool,
 ) -> winc_typeset::LaidBlock {
-    with_cx(app, frame, key, |cx, env| {
-        lay_block(cx, block, key.width, env, None, None)
-    })
+    let (laid, wanted) = with_cx(app, frame, key, transcript, |cx, env| {
+        let laid = lay_block(cx, block, key.width, env, None, None);
+        (laid, std::mem::take(&mut cx.wanted))
+    });
+    if transcript {
+        for (path, url) in wanted {
+            app.request_markdown_image(&path, &url);
+        }
+    }
+    laid
 }
 
 /// 没有设置 `markdown.size` 时正文字号与编辑器字号之比：编辑器字号 13 逻辑像素时，正文为
@@ -494,7 +502,7 @@ pub(crate) fn lay_out(
     let hidden = hidden_blocks(&sections, folded, live.map(|l| l.block));
     let near = near.filter(|_| parsed.blocks.len() > SHED_BLOCKS);
     let numbers = key.headings.then(|| app.heading_numbers(parsed, source));
-    let (blocks, tops, starts, chars, y, stale, wanted) = with_cx(app, frame, key, |cx, env| {
+    let (blocks, tops, starts, chars, y, stale, wanted) = with_cx(app, frame, key, false, |cx, env| {
         let mut blocks = Vec::with_capacity(parsed.blocks.len());
         let mut tops = Vec::with_capacity(parsed.blocks.len());
         let mut starts = Vec::with_capacity(parsed.blocks.len());
@@ -694,7 +702,7 @@ impl Laid {
             let numbers = key
                 .headings
                 .then(|| app.heading_numbers(parsed, self.source));
-            let wanted = with_cx(app, frame, key, |cx, env| {
+            let wanted = with_cx(app, frame, key, false, |cx, env| {
                 for i in entering {
                     let (block, hash) = (&parsed.blocks[i], parsed.hashes[i]);
                     let number = numbers.as_ref().and_then(|n| n.heading(i));

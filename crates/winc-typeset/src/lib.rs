@@ -695,6 +695,8 @@ pub struct Cx<'a, 'f> {
     pub code_wrap: bool,
     /// mermaid 图的高度上限（逻辑像素），不限时为无穷大。
     pub tall: f32,
+    /// Maximum inline picture height in logical pixels, or infinity for documents.
+    pub image_height: f32,
     /// 当前顶层块是文中第几个内容相同的块（从 0 起），见 `Cx::toggle_id`。
     pub repeat: u32,
     /// 当前顶层块中各开合标识出现的次数，见 `Cx::toggle_id`。

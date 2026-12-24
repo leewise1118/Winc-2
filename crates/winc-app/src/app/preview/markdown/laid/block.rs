@@ -83,6 +83,7 @@ pub(super) fn with_cx<R>(
     app: &mut App,
     frame: &mut Frame<'_>,
     key: Key,
+    transcript: bool,
     f: impl FnOnce(&mut Cx<'_, '_>, Env) -> R,
 ) -> R {
     let markdown = &mut app.preview.markdown;
@@ -98,14 +99,18 @@ pub(super) fn with_cx<R>(
         key.numbers.hash(h);
     }));
     let p = &*app.palette;
-    let doc = app.editor.active().and_then(|d| d.path.clone());
+    let doc = if transcript {
+        Some(app.conversation.cwd.join("transcript.md"))
+    } else {
+        app.editor.active().and_then(|d| d.path.clone())
+    };
     let remote = app.config.markdown_remote_images != Some(false);
     // 插件的说明标签没有路径：本地图片只在插件目录之内解析，网址的图片照常处理。
     let root = app.plugin_doc_root();
     let image_path = |url: &str| {
         let found = crate::app::preview::markdown::image_path(doc.as_deref(), url, remote);
         let confined = || crate::app::plugins::confined_path(root.as_deref()?, url);
-        found.or_else(confined)
+        if transcript { found } else { found.or_else(confined) }
     };
     let token = |kind| p.token(kind);
     let markdown = &mut app.preview.markdown;
@@ -131,6 +136,7 @@ pub(super) fn with_cx<R>(
         line_numbers: key.numbers,
         code_wrap: key.code_wrap,
         tall: key.tall,
+        image_height: if transcript { (key.tall * 0.65).max(120.) } else { f32::INFINITY },
         repeat: 0,
         toggles: HashMap::new(),
         bleed: key.bleed,

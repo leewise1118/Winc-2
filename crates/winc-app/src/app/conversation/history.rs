@@ -299,6 +299,7 @@ impl Conversation {
             }
             self.messages.push((user, body.into()));
         }
+        self.restore_generated_images();
         self.status = winc_i18n::t!("workspace-agent-readonly").into();
         self.failed = false;
         self.expanded = false;

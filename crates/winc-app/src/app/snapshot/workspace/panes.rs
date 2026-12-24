@@ -288,6 +288,59 @@ fn agent_panel_scrollbar_drags_and_resumes_following() {
 }
 
 #[test]
+fn agent_picture_renders_in_sidebar_and_editor() {
+    use crate::app::preview::markdown::ImageSlot;
+    let dir = sample_folder("agent-picture-render");
+    let path = dir.join("sample image.png");
+    let url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    std::fs::write(&path, winc_preview::image::decode_data_url(url).unwrap().1).unwrap();
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.run_action(Action::ToggleAgent);
+    paint(&mut app);
+    app.conversation.cwd = dir.clone();
+    app.conversation.expanded = false;
+    app.conversation
+        .messages
+        .push((false, "![sample](sample%20image.png)".into()));
+    for editor in [false, true] {
+        if editor {
+            app.run_action(Action::AgentToEditor);
+        }
+        let start = std::time::Instant::now();
+        loop {
+            app.poll_images();
+            paint(&mut app);
+            let md = app.agent_sidebar.pictures.as_ref().unwrap();
+            if let Some(ImageSlot::Ready { pixels, .. }) = md.images.get(&path)
+                && let Some((rect, _)) = app.conversation.transcript.links.first()
+                && pixels.iter().any(|px| {
+                    px.width
+                        == (rect.w * app.frame.renderer.as_ref().unwrap().scale()).round() as u32
+                })
+            {
+                assert!(rect.w <= app.agent_parts(editor).0.w);
+                if editor {
+                    let r = *rect;
+                    click(&mut app, (r.x + r.w / 2., r.y + r.h / 2.));
+                    assert_eq!(
+                        app.editor.active().and_then(|d| d.path.as_ref()),
+                        Some(&path)
+                    );
+                }
+                break;
+            }
+            assert!(
+                start.elapsed().as_secs() < 10,
+                "{:?} {:?}",
+                md.images.keys(),
+                app.conversation.transcript.links
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
+#[test]
 fn agent_panel_history_and_stream_share_markdown_layout() {
     let dir = sample_folder("agent-markdown-history");
     let mut app = app_with(&dir.join("short.rs"), false);

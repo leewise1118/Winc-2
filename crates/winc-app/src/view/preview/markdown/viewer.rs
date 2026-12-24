@@ -178,6 +178,7 @@ fn lay_diagram(
         line_numbers: false,
         code_wrap: true,
         tall: f32::INFINITY,
+        image_height: f32::INFINITY,
         repeat: 0,
         toggles: HashMap::new(),
         bleed: (0.0, 0.0),

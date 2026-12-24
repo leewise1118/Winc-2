@@ -243,7 +243,7 @@ impl Cx<'_, '_> {
             (None, None) => (w * zoom, h * zoom),
         };
         // 不超过一行的宽度，按比例缩小。
-        let fit = (room / w).min(1.0);
+        let fit = (room / w).min(self.image_height / h).min(1.0);
         let (w, h) = bounded((w * fit).floor().max(1.0), (h * fit).floor().max(1.0));
         Some((path, w, h))
     }

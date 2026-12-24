@@ -488,7 +488,10 @@ impl App {
             Copy(i) => self.set_clipboard(self.conversation.transcript.copies[i].1.clone(), false),
             Link | Text => {
                 let t = &mut self.conversation.transcript;
-                if let Some(at) = t.at(x, y) {
+                // A reply may consist entirely of an image with no text hits.
+                if let Some(at) = t.at(x, y).or_else(|| {
+                    t.links.iter().any(|(r, _)| r.contains(x, y)).then_some(0)
+                }) {
                     let url = t
                         .links
                         .iter()

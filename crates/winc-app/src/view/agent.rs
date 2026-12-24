@@ -94,7 +94,7 @@ pub(super) fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
             );
         }
     }
-    transcript::draw(app, frame, log);
+    app.with_agent_pictures(|app| transcript::draw(app, frame, log));
     tray::draw(app, frame, log, input);
     if let Some((track, thumb)) = app.agent_scrollbar(log) {
         let (x, y) = app.mouse();

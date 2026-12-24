@@ -13,10 +13,17 @@ impl Conversation {
     fn display_prompt(&mut self, prompt: &Prompt) {
         self.active_reply = None;
         let mut body = prompt.blocks[0].clone();
+        let mut images = prompt.images.iter();
         for chip in &prompt.chips {
             if super::references::mime(&chip.path).is_some() {
                 if !body.is_empty() {
                     body.push_str("\n\n");
+                }
+                if let Some((mime, bytes)) = images.next()
+                    && let Some(path) = self.store_picture(mime, bytes)
+                {
+                    body.push_str(&super::pictures::markdown(&path));
+                    continue;
                 }
                 body.push_str("\u{1f4ce} ");
                 body.push_str(&chip.path.file_name().unwrap_or_default().to_string_lossy());
@@ -444,6 +451,8 @@ impl App {
 
 #[derive(Default)]
 pub(crate) struct SessionSidebar {
+    // Keep transcript pixels independent of the active editor tab and its viewport.
+    pub(crate) pictures: Option<Box<crate::app::preview::markdown::MarkdownPreview>>,
     pub(crate) detail: Detail,
     pub(crate) open: bool,
     pub(crate) archived: bool,
@@ -477,6 +486,7 @@ impl App {
                 && !self.agent_sessions.iter().any(|c| c.matches_record(r))
         });
         self.agent_sidebar = SessionSidebar {
+            pictures: self.agent_sidebar.pictures.take(),
             history_cache: Default::default(),
             open: true,
             detail: self.agent_sidebar.detail,

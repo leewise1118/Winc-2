@@ -94,7 +94,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
     }
     let mut t = std::mem::take(&mut app.conversation.transcript);
     // Composer height and permission bars change without resizing the window.
-    let key = embedded::key(app, log.w - 8., app.layout.editor.h, t.key);
+    let mut key = embedded::key(app, log.w - 8., app.layout.editor.h, t.key);
+    key.images = app.preview.markdown.images_version;
     let reflow = t.key != Some(key);
     let anchor = t.scroll.and_then(|top| {
         let i = t.ends.partition_point(|end| end.y <= top);
@@ -178,7 +179,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
                 if i + 1 == count { &text[..size] } else { text }
             };
             let md = winc_preview::markdown::parse(source);
-            embedded::layout(app, frame, key, &md, &mut t.blocks[i]);
+            embedded::layout(app, frame, key, &md, &mut t.blocks[i], true);
             for j in 0..t.blocks[i].len() {
                 t.index_paths(i, j, end.chars);
                 let b = &t.blocks[i][j].1;
@@ -224,6 +225,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
     let mut y = log.y + before.y - t.top;
     let mut offset = before.chars;
     let mut visible = Vec::new();
+    let mut shown = Vec::new();
+    let mut wanted = Vec::new();
     for i in first..count {
         if y >= log.bottom() {
             break;
@@ -331,6 +334,28 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
                     log,
                     &mut visible,
                     |frame, item| match item {
+                        Item::Image { rect, path, .. } => {
+                            use crate::app::preview::markdown::ImageSlot;
+                            let r = Rect::new(left + rect.x, y + rect.y, rect.w, rect.h);
+                            let hit = r.intersect(log);
+                            if hit.w <= 0. || hit.h <= 0. { return; }
+                            let scale = frame.scale();
+                            let size = ((r.w * scale).round() as u32, (r.h * scale).round() as u32);
+                            let md = &app.preview.markdown;
+                            if let Some(ImageSlot::Ready { pixels, .. }) = md.images.get(path) {
+                                if let Some(px) = pixels.iter().find(|px| (px.width, px.height) == size) {
+                                    frame.pixels((r.x, r.y), px.width, px.height, &px.rgba, log);
+                                } else {
+                                    wanted.push((path.clone(), size));
+                                }
+                                shown.push(path.clone());
+                                if let Some(url) = md.urls.get(path)
+                                    && !winc_preview::image::is_data_url(url)
+                                {
+                                    t.links.push((hit, url.as_str().into()));
+                                }
+                            }
+                        }
                         Item::Link { rect, url, .. } => {
                             let r = Rect::new(left + rect.x, y + rect.y, rect.w, rect.h);
                             t.links.push((r.intersect(log), url.clone()))
@@ -414,6 +439,11 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
             active_heading(app, frame, Rect::new(log.x, top, log.w, 26.), log);
         }
     }
+    let missing: Vec<_> = wanted.iter().map(|(path, _)| path.clone()).collect();
+    for (path, size) in wanted {
+        app.request_markdown_pixels(&path, size);
+    }
+    app.release_markdown_images(&shown, &missing);
     let c = &app.conversation;
     if c.expanded || c.approval.is_some() {
         let detail = if c.approval.is_some() {

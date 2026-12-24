@@ -353,6 +353,9 @@ impl App {
 
     /// 接收后台完成的结果：加载好的图片放入对应文档，绘制好的部分放入缩放缓存。
     pub(crate) fn poll_images(&mut self) {
+        if self.agent_sidebar.pictures.is_some() {
+            self.with_agent_pictures(|app| app.poll_markdown());
+        }
         self.poll_hover_image();
         while let Ok(done) = self.preview.images.receiver.try_recv() {
             self.accept_image(done);

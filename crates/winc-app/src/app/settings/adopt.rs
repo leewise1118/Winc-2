@@ -225,6 +225,9 @@ impl App {
         }
         if images {
             self.preview.markdown.forget_images();
+            if let Some(md) = &mut self.agent_sidebar.pictures {
+                md.forget_images();
+            }
         }
         if git {
             self.git_folder_changed();

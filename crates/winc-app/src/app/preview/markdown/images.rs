@@ -3,6 +3,19 @@
 use super::*;
 
 impl App {
+    /// Reuse the Markdown decoder and rendering queue, with an independent cache.
+    pub(crate) fn with_agent_pictures(&mut self, f: impl FnOnce(&mut Self)) {
+        let mut pictures = self.agent_sidebar.pictures.take().unwrap_or_default();
+        std::mem::swap(&mut self.preview.markdown, &mut *pictures);
+        f(self);
+        std::mem::swap(&mut self.preview.markdown, &mut *pictures);
+        if !pictures.loaded.is_empty() {
+            pictures.loaded.clear();
+            pictures.images_version += 1;
+        }
+        self.agent_sidebar.pictures = Some(pictures);
+    }
+
     /// 请求图片 `path`（文件中写的地址为 `url`）：尚未读取时交给后台读取，网址的图片先下载。
     pub(crate) fn request_markdown_image(&mut self, path: &Path, url: &str) {
         if self.preview.markdown.images.contains_key(path) {

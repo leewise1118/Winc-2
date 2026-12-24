@@ -33,6 +33,7 @@ pub(super) fn layout(
     key: Key,
     md: &Markdown,
     cache: &mut Blocks,
+    transcript: bool,
 ) {
     cache.truncate(md.blocks.len());
     for (j, (block, hash)) in md.blocks.iter().zip(md.hashes.iter().copied()).enumerate() {
@@ -48,7 +49,7 @@ pub(super) fn layout(
             winc_preview::markdown::Block::Code { text, .. } => Some(text.clone()),
             _ => None,
         };
-        let entry = (hash, embedded_block(app, frame, key, block), copy, gap);
+        let entry = (hash, embedded_block(app, frame, key, block, transcript), copy, gap);
         if j == cache.len() {
             cache.push(entry)
         } else {
@@ -157,7 +158,7 @@ impl Draft {
             return;
         }
         self.starts = md.ranges.iter().map(|r| r.start).collect();
-        layout(app, frame, k, &md, &mut self.blocks);
+        layout(app, frame, k, &md, &mut self.blocks, false);
     }
 
     pub(super) fn inline(

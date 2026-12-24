@@ -5,6 +5,7 @@ pub(crate) use display::Detail;
 pub(crate) mod config;
 pub(crate) mod controls;
 mod history;
+mod pictures;
 mod navigation;
 mod panel_state;
 mod references;
@@ -468,6 +469,11 @@ impl Conversation {
                     self.finish_thought();
                 }
                 self.activity(u);
+                if self.busy && self.session.is_some()
+                    && params.get("sessionId").and_then(Json::as_str) == self.session.as_deref()
+                {
+                    self.receive_pictures(u);
+                }
             }
             _ => {
                 if let (Some(id), Some(client)) = (msg.get("id"), &self.client) {
@@ -581,6 +587,9 @@ impl Conversation {
                 stop_reason,
             } if self.session.as_ref() == Some(&session_id) => {
                 self.compaction = None;
+                if self.busy && stop_reason == "end_turn" {
+                    self.collect_generated_images(&session_id);
+                }
                 self.busy = false;
                 self.finish_activity(stop_reason == "end_turn");
                 self.cancel_permissions();
