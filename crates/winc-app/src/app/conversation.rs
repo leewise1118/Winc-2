@@ -68,6 +68,7 @@ use activity::Tool;
 #[derive(Default)]
 pub(crate) struct Conversation {
     mobile: Option<mobile::Sharing>,
+    restore_dsh: bool,
     custom_title: Option<String>,
     deleted: bool,
     sidebar_id: std::sync::OnceLock<u64>,
@@ -1042,6 +1043,7 @@ impl App {
             std::mem::swap(&mut self.conversation, &mut self.agent_sessions[index]);
         }
         self.poll_conversation(true);
+        self.resume_dsh();
         self.refresh_agent_menu();
         self.request_redraw();
     }

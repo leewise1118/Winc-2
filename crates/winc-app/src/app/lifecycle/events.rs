@@ -428,6 +428,7 @@ impl App {
         self.restore_aux_for_window();
         self.restore_sidebar_for_window();
         self.restore_agent_panel();
+        self.start_saved_dsh();
 
         // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
         // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。

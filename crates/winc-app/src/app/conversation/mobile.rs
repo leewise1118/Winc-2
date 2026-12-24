@@ -28,6 +28,7 @@ pub(super) struct Sharing {
     state: Arc<AtomicU8>,
     notify: Arc<dyn Fn() + Send + Sync>,
     roots: Vec<PathBuf>,
+    automatic: bool,
     launch_panel: bool,
     panel: Option<(String, std::process::Child)>,
 }
@@ -120,6 +121,7 @@ impl Sharing {
                     "0"
                 },
             )
+            .env("WINC_DSH_AUTO", if self.automatic { "1" } else { "0" })
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
             .stdin(Stdio::piped())
@@ -357,10 +359,52 @@ impl Conversation {
     }
 }
 impl App {
+    fn saved_dsh_roots(&self) -> Option<Vec<PathBuf>> {
+        if !cfg!(all(windows, debug_assertions))
+            || std::env::var("WINC_MOBILE_LOCAL").as_deref() != Ok("1")
+        {
+            return None;
+        }
+        let path = PathBuf::from(std::env::var_os("PDE_ROOT")?)
+            .join("Apps/Tailscale/private/auto-dsh.txt");
+        let text = std::fs::read_to_string(path).ok()?;
+        let roots: Vec<_> = text.lines().take(16).map(PathBuf::from).collect();
+        (roots.first()?.as_path() == self.editor.root()?).then_some(roots)
+    }
+    pub(in crate::app) fn start_saved_dsh(&mut self) {
+        if self.saved_dsh_roots().is_none() {
+            return;
+        }
+        self.start_agent(false);
+        self.conversation.restore_dsh = true;
+        self.resume_dsh();
+    }
+    pub(super) fn resume_dsh(&mut self) {
+        let c = &self.conversation;
+        if !c.restore_dsh || c.busy || c.session.is_none() || c.failed || c.controls.readonly {
+            return;
+        }
+        self.conversation.restore_dsh = false;
+        if self.conversation.mobile.is_none()
+            && let Some(roots) = self.saved_dsh_roots()
+        {
+            self.open_dsh_mode(Some(roots));
+        }
+    }
     pub(in crate::app) fn open_dsh(&mut self) {
+        self.conversation.restore_dsh = false;
+        self.open_dsh_mode(None);
+    }
+    fn open_dsh_mode(&mut self, saved: Option<Vec<PathBuf>>) {
         self.sync_agent_workspace();
         let mut extra = self.extra_folders();
         extra.extend(self.git.worktrees.iter().map(|w| w.path.clone()));
+        if let Some(roots) = &saved {
+            extra.retain(|p| roots.contains(p));
+            if !roots.contains(&self.conversation.cwd) {
+                return;
+            }
+        }
         let c = &mut self.conversation;
         if let Some(m) = &mut c.mobile {
             if !m.launch_panel && m.show_panel(&c.cwd).is_none() {
@@ -445,6 +489,7 @@ impl App {
             state: Arc::new(AtomicU8::new(WAITING)),
             notify,
             roots,
+            automatic: saved.is_some(),
             launch_panel: true,
             panel: None,
         });
