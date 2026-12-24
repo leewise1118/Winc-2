@@ -198,8 +198,7 @@ impl App {
         }
     }
     fn dsh_available() -> bool {
-        cfg!(all(windows, debug_assertions))
-            && std::env::var("WINC_MOBILE_LOCAL").as_deref() == Ok("1")
+        winc_bridge::desktop::local_panel_enabled()
     }
     pub(crate) fn agent_header_actions(&self,row: Rect) -> (Rect, Rect) {
         let start=if self.link.key.is_some(){4.}else{36.};

@@ -11,6 +11,14 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
+const PANEL_ADDR: &str = "127.0.0.1:47881";
+
+/// The PDE launcher opts into its local DSH Go adapter. Sharing still
+/// requires opening the phone panel or restoring an approved workspace.
+pub fn local_panel_enabled() -> bool {
+    cfg!(windows) && std::env::var("WINC_MOBILE_LOCAL").as_deref() == Ok("1")
+}
+
 const BACKEND: &str = "http://127.0.0.1:47882";
 
 fn host(config: &Value) -> Option<String> {
@@ -142,8 +150,8 @@ impl Desktop {
                     .build()
                 {
                     rt.block_on(async {
-                        let local = cfg!(all(windows, debug_assertions)) && std::env::var("WINC_MOBILE_LOCAL").as_deref() == Ok("1");
-                        let addr = if local { "127.0.0.1:47881" } else { "127.0.0.1:47882" };
+                        let local = local_panel_enabled();
+                        let addr = if local { PANEL_ADDR } else { "127.0.0.1:47882" };
                         let Ok(listener) = tokio::net::TcpListener::bind(addr).await
                         else {
                             return;
@@ -204,6 +212,9 @@ impl Desktop {
     }
     pub fn wake_pending(&self) {
         (self.wake)()
+    }
+    pub fn local_panel_ready(&self) -> bool {
+        matches!(self.status(), Service::Ready(url) if url.strip_prefix("http://") == Some(PANEL_ADDR))
     }
     pub fn status(&self) -> Service {
         self.state.lock().unwrap().clone()

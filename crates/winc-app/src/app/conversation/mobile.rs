@@ -6,6 +6,44 @@ use winc_bridge::{
 };
 use winc_protocol::{Message, Role, Source, State};
 
+#[cfg(windows)]
+#[test]
+fn dsh_panel_and_restore_follow_launcher_opt_in() {
+    // Isolate the environment and never open a real user profile or network service.
+    const CHILD: &str = "WINC_DSH_TEST_CHILD";
+    if let Some(expected) = std::env::var_os(CHILD) {
+        let enabled = expected == "1";
+        let root = PathBuf::from(std::env::var_os("PDE_ROOT").unwrap());
+        let mut app = App::for_test(winc_editor::Editor::default(), winc_config::Config::default());
+        let phone = App::agent_phone(cpui_render::Rect::new(0., 0., 500., 40.));
+        assert_eq!(phone.w > 0., enabled);
+        app.open_path(&root.join("other"));
+        assert!(app.saved_dsh_roots().is_none());
+        app.open_path(&root.join("project"));
+        let expected = enabled.then(|| vec![root.join("project"), root.join("extra")]);
+        assert_eq!(app.saved_dsh_roots(), expected);
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for dir in ["project", "extra", "other", "Apps/Tailscale/private"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(
+        root.join("Apps/Tailscale/private/auto-dsh.txt"),
+        format!("{}\n{}\n", root.join("project").display(), root.join("extra").display()),
+    ).unwrap();
+    for mode in ["0", "1"] {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "app::conversation::mobile::dsh_panel_and_restore_follow_launcher_opt_in"])
+            .env(CHILD, mode)
+            .env("WINC_MOBILE_LOCAL", mode)
+            .env("PDE_ROOT", root)
+            .status().unwrap();
+        assert!(status.success());
+    }
+}
+
 fn excerpt(value: &str) -> String {
     let mut chars = value.chars();
     let mut text: String = chars.by_ref().take(2000).collect();
@@ -87,7 +125,7 @@ impl Sharing {
     fn show_panel(&mut self, cwd: &std::path::Path) -> Option<()> {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        if !matches!(self.service.status(), Service::Ready(ref h) if h=="http://127.0.0.1:47881") {
+        if !self.service.local_panel_ready() {
             return None;
         }
         if let Some((id, mut child)) = self.panel.take() {
@@ -360,9 +398,7 @@ impl Conversation {
 }
 impl App {
     fn saved_dsh_roots(&self) -> Option<Vec<PathBuf>> {
-        if !cfg!(all(windows, debug_assertions))
-            || std::env::var("WINC_MOBILE_LOCAL").as_deref() != Ok("1")
-        {
+        if !winc_bridge::desktop::local_panel_enabled() {
             return None;
         }
         let path = PathBuf::from(std::env::var_os("PDE_ROOT")?)
@@ -396,6 +432,9 @@ impl App {
         self.open_dsh_mode(None);
     }
     fn open_dsh_mode(&mut self, saved: Option<Vec<PathBuf>>) {
+        if !winc_bridge::desktop::local_panel_enabled() {
+            return;
+        }
         self.sync_agent_workspace();
         let mut extra = self.extra_folders();
         extra.extend(self.git.worktrees.iter().map(|w| w.path.clone()));
