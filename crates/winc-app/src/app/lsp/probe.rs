@@ -74,6 +74,7 @@ impl App {
         let needs = plugin.then(|| self.plugin_lsp_needs_at(language, Some(path)));
         let (needs, formatter) = (needs.flatten(), self.format.formatter.clone());
         let path = path.clone();
+        let workspace = self.session_path().map(PathBuf::from);
         let folder = folder.map(PathBuf::from);
         let ticket = std::sync::Arc::new(());
         self.lsp.pending.insert(
@@ -181,6 +182,7 @@ impl App {
                             .map_err(|error| error.to_string())?;
                         project |= from_project;
                         let key = ServerKey {
+                            workspace: workspace.clone().filter(|path| *path != root),
                             root,
                             program,
                             args: args.into_iter().map(OsString::from).collect(),
@@ -220,6 +222,10 @@ impl App {
                     .any(|f| f.server.as_ref().is_ok_and(vue::hosts_plugin))
             {
                 let server = vue::companion(&shell, &key.root, &key.program)
+                    .map(|mut companion| {
+                        companion.workspace = key.workspace.clone();
+                        companion
+                    })
                     .map(|key| key.configured(&settings, project_options.as_ref()));
                 servers.push(Found {
                     server,

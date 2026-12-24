@@ -431,6 +431,7 @@ fn run_worker(
             }
         });
 
+    let mut early_commands = None;
     let (session_id, metadata) = match perform_handshake(
         &mut stdin,
         &line_rx,
@@ -438,6 +439,7 @@ fn run_worker(
         &shutdown,
         resume.as_deref(),
         &inbox,
+        &mut early_commands,
     ) {
         Ok(id) => id,
         Err(err) => {
@@ -455,6 +457,9 @@ fn run_worker(
     inbox.push(Event::Connected {
         session_id: session_id.clone(),
     });
+    if let Some((sid, line)) = early_commands && sid == session_id {
+        inbox.push(Event::Incoming(line));
+    }
 
     let active_prompt = Arc::new(AtomicU64::new(0));
     let active_prompt_w = active_prompt.clone();
@@ -553,13 +558,14 @@ fn perform_handshake(
     shutdown: &AtomicBool,
     resume: Option<&str>,
     inbox: &Inbox,
+    early_commands: &mut Option<(String, String)>,
 ) -> io::Result<(String, String)> {
     writeln!(
         stdin,
-        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":1,"clientCapabilities":{{"_meta":{{"terminal_output":true}},"fs":{{"readTextFile":true,"writeTextFile":true}}}}}}}}"#
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":1,"clientCapabilities":{{"_meta":{{"terminal_output":true}},"session":{{"compaction":{{}}}},"fs":{{"readTextFile":true,"writeTextFile":true}}}}}}}}"#
     )?;
     stdin.flush()?;
-    let can_load = wait_response(lines, 1, shutdown, |result| {
+    let can_load = wait_response(lines, 1, shutdown, early_commands, |result| {
         result
             .field("protocolVersion")?
             .number::<u32>()
@@ -598,7 +604,7 @@ fn perform_handshake(
             r#"{{"jsonrpc":"2.0","id":2,"method":"session/load","params":{{"cwd":{quoted},"sessionId":{sid},"mcpServers":[]}}}}"#
         )?;
         stdin.flush()?;
-        return wait_response(lines, 2, shutdown, |r| {
+        return wait_response(lines, 2, shutdown, early_commands, |r| {
             Some((session.to_owned(), r.0.to_owned()))
         });
     }
@@ -607,7 +613,7 @@ fn perform_handshake(
         r#"{{"jsonrpc":"2.0","id":2,"method":"session/new","params":{{"cwd":{quoted},"mcpServers":[]}}}}"#
     )?;
     stdin.flush()?;
-    wait_response(lines, 2, shutdown, |result| {
+    wait_response(lines, 2, shutdown, early_commands, |result| {
         Some((
             result
                 .field("sessionId")?
@@ -618,10 +624,22 @@ fn perform_handshake(
     })
 }
 
+#[test]
+fn commands_can_arrive_before_session_ready() {
+    let (tx, rx) = mpsc::channel();
+    let line = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"one","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"$test"}]}}}"#;
+    tx.send(Ok(line.to_owned())).unwrap();
+    tx.send(Ok(r#"{"jsonrpc":"2.0","id":2,"result":{}}"#.to_owned())).unwrap();
+    let mut early = None;
+    wait_response(&rx, 2, &AtomicBool::new(false), &mut early, |_| Some(())).unwrap();
+    assert_eq!(early, Some(("one".to_owned(), line.to_owned())));
+}
+
 fn wait_response<T>(
     lines: &mpsc::Receiver<io::Result<String>>,
     id: u32,
     shutdown: &AtomicBool,
+    early_commands: &mut Option<(String, String)>,
     decode: impl Fn(json::Value<'_>) -> Option<T>,
 ) -> io::Result<T> {
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -645,6 +663,17 @@ fn wait_response<T>(
         let msg = json::Value::parse_fields(&line, |_, _| {}).ok_or_else(invalid)?;
         if msg.field("jsonrpc").and_then(|v| v.string()).as_deref() != Some("2.0") {
             return Err(invalid());
+        }
+        // Some adapters announce commands before session/new or session/load returns.
+        // Keep only the latest snapshot and defer delivery until the session is known.
+        if id == 2 && msg.field("method").and_then(|v| v.string()).as_deref() == Some("session/update")
+            && let Some(params) = msg.field("params")
+            && let Some(sid) = params.field("sessionId").and_then(|v| v.text())
+            && params.field("update").and_then(|u| u.field("sessionUpdate"))
+                .and_then(|v| v.string()).as_deref() == Some("available_commands_update")
+        {
+            *early_commands = Some((sid, line));
+            continue;
         }
         if msg.field("method").is_some() || msg.field("id").and_then(|v| v.number()) != Some(id) {
             continue;

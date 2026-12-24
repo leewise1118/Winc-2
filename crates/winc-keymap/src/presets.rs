@@ -111,6 +111,8 @@ fn rows_bindings(rows: &[PresetRow], linux: &[PresetRow], os: Os) -> Vec<Binding
                 .iter()
                 .find(|l| l.action == row.action && l.when == row.when)
                 .map_or(row.pc, |l| l.pc),
+            // Windows 默认使用 Ctrl+Space 切换中文输入法。自定义键位仍可覆盖。
+            Os::Windows if row.action == Action::LspComplete => &["ctrl+i"][..],
             Os::Windows => row.pc,
         };
         for key in keys {
@@ -170,6 +172,11 @@ pub(super) const COMMON: &[PresetRow] = &[
     row(DebugStepOut, Debugging, &["shift+f11"], &["shift+f11"]),
     row(DebugPanel, Global, &["cmd+shift+d"], &["ctrl+shift+d"]),
     row(DebugConsole, Global, &["cmd+alt+y"], &["ctrl+alt+y"]),
+    row(ToggleWorkspaces, Everywhere, &["ctrl+cmd+w"], &["ctrl+alt+w"]),
+    row(OpenWorkspace, Everywhere, &["ctrl+cmd+o"], &["ctrl+alt+o"]),
+    row(PreviousWorkspace, Everywhere, &["ctrl+cmd+pageup"], &["ctrl+alt+pageup"]),
+    row(NextWorkspace, Everywhere, &["ctrl+cmd+pagedown"], &["ctrl+alt+pagedown"]),
+    row(NewWorkspaceSession, Everywhere, &["ctrl+cmd+n"], &["ctrl+alt+n"]),
     row(ToggleAgent, Everywhere, &["alt+cmd+a"], &["ctrl+alt+a"]),
     row(
         AttachAgentContext,

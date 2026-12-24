@@ -824,6 +824,7 @@ mod tests {
     /// 程序为 `program`、带有 Winc 自己的选项 `own` 的服务器。
     fn key(program: &str, own: Option<&str>) -> ServerKey {
         ServerKey {
+            workspace: None,
             root: PathBuf::from("/work"),
             program: PathBuf::from(program),
             args: Vec::new(),

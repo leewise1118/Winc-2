@@ -455,6 +455,8 @@ pub enum Setting {
     AiCommitPrompt,
     /// 等待模型响应的最长时间（`ai.timeout`，秒）。
     AiTimeout,
+    /// Maximum Agent conversation width in an editor tab.
+    AgentEditorWidth,
     /// 验证模型服务的证书（`ai.verifyCertificate`）。
     AiVerifyCertificate,
     /// 「请求头」一组中名为该值的请求头（`ai.headers` 中的一项），右侧填写值。

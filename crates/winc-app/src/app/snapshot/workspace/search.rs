@@ -117,6 +117,23 @@ fn sidebar_tabs_move_independently() {
         app.pointer.modifiers = ModifiersState::empty();
     };
 
+    // The workspace panel replaces the file tree on its own side only.
+    paint(&mut app);
+    let files_height = app.layout.tree.h;
+    assert_eq!(app.layout.workspaces.h, 0.0);
+    click_tab(&mut app, SidebarView::Workspaces, false);
+    paint(&mut app);
+    assert!(app.sidebar_view_shown(SidebarView::Workspaces));
+    assert_eq!(app.layout.tree.h, 0.0);
+    assert!(app.layout.workspaces.h >= files_height);
+    click_tab(&mut app, SidebarView::Workspaces, true);
+    paint(&mut app);
+    assert!(app.sidebar_view_shown(SidebarView::Files));
+    assert_eq!(app.layout.tree.h, files_height);
+    assert!(app.layout.workspaces.x >= app.layout.editor.right());
+    click_tab(&mut app, SidebarView::Workspaces, true);
+    click_tab(&mut app, SidebarView::Files, false);
+
     // Move Commit to right: Files stays on left, both are shown and painted.
     click_tab(&mut app, SidebarView::Commit, true);
     assert!(app.sidebar_view_shown(SidebarView::Files));
@@ -160,12 +177,13 @@ fn sidebar_tabs_move_independently() {
     assert!(app.commit_shown());
     assert!(!app.sidebar_view_on_right(SidebarView::Files));
 
-    // Move Files and Search to right too: left sidebar collapses, right shows all tabs.
+    // Move all remaining panels to the right.
+    click_tab(&mut app, SidebarView::Workspaces, true);
     click_tab(&mut app, SidebarView::Files, true);
     click_tab(&mut app, SidebarView::Search, true);
     assert_eq!(app.layout.sidebar.w, 0.0);
     assert!(app.layout.right_sidebar.w > 0.0);
-    assert_eq!(app.sidebar_tabs_on(true).len(), 3);
+    assert_eq!(app.sidebar_tabs_on(true).len(), 4);
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -39,6 +39,7 @@ fn workspace(name: &str) -> Workspace {
         trace.display()
     );
     let key = ServerKey {
+        workspace: None,
         root: dir.clone(),
         program: script,
         args: vec![uri.into(), trace.clone().into_os_string(), "every".into()],

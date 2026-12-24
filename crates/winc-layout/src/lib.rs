@@ -58,6 +58,8 @@ pub struct Layout {
     pub outline: Rect,
     /// 文件树上方的过滤框；关着时为空。
     pub tree_filter: Rect,
+    /// Content area of the standalone workspace panel.
+    pub workspaces: Rect,
     /// 侧栏和编辑区之间可拖动的分隔条。
     pub splitter: Rect,
     /// Divider between the editor and the right dock.
@@ -257,6 +259,7 @@ impl Layout {
             tree,
             outline: Rect::default(),
             tree_filter: Rect::default(),
+            workspaces: Rect::default(),
             splitter,
             right_sidebar_splitter,
             sidebar_button,

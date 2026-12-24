@@ -415,6 +415,8 @@ impl App {
                 Hover::TerminalLink(link.line, link.start)
             }),
             // 遮挡下方但没有按钮的区域，以及没有悬停效果的部件：输入条、顶栏空白、编辑区文字。
+            Target::Workspace => self.workspace_button_at(x,y)
+                .map_or(Hover::None, |(button,i,_)| Hover::Workspace(button,i)),
             Target::Blocked
             | Target::Prompt
             | Target::TreeFilter
@@ -774,6 +776,9 @@ impl App {
                 Some(hit) => Target::TerminalBlock(hit),
                 None => Target::Terminal,
             };
+        }
+        if l.workspaces.contains(x, y) {
+            return Target::Workspace;
         }
         if l.tree_filter.contains(x, y) {
             return Target::TreeFilter;
@@ -1326,6 +1331,7 @@ pub(super) enum Target {
     Placeholder(crate::app::PlaceholderAction),
     Diff(crate::app::DiffTarget),
     Log(crate::app::git::log::LogTarget),
+    Workspace,
     Start(crate::app::StartAction),
     Sticky(crate::app::editor::sticky::StickyRow),
     /// 折叠处，参数为行号（从 0 起）。

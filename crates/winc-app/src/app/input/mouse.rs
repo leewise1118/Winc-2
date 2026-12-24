@@ -72,6 +72,10 @@ impl App {
         }
         if button == MouseButton::Left {
             self.release_button();
+            if self.release_workspace() {
+                self.finish_press(button);
+                return;
+            }
         }
         if button == MouseButton::Left && self.release_settings_plugin_button() {
             self.finish_press(button);
@@ -217,6 +221,18 @@ impl App {
     ///
     /// 触控板的手势阶段 `phase` 用于区分两次手势：调整字号与滚动的方向都在手势开始时确定。
     pub(in crate::app) fn on_wheel_event(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
+        let (x, y) = self.pointer.mouse;
+        if self.layout.workspaces.contains(x, y) && !self.covered_by_overlay(x, y) {
+            let panel = &mut self.panels.sidebar.switcher;
+            panel.delta -= match delta {
+                MouseScrollDelta::LineDelta(_, lines) => lines,
+                MouseScrollDelta::PixelDelta(p) => p.y as f32 / crate::app::workspace::switcher::HEIGHT,
+            };
+            panel.offset = panel.offset.saturating_add_signed(panel.delta.trunc() as isize).min(panel.max);
+            panel.delta = panel.delta.fract();
+            self.request_redraw();
+            return;
+        }
         let (continuous, fresh) = self.note_wheel_gesture(delta, phase);
         let (x, y) = self.pointer.mouse;
         let editor = self.agent_in_editor();
@@ -255,7 +271,12 @@ impl App {
             self.request_redraw();
             return;
         }
-        if agent && self.agent_parts(editor).0.contains(x, y) && !self.covered_by_overlay(x, y) {
+        // 宽编辑区两侧的留白也可用于滚动对话，点击仍按实际内容范围命中。
+        if agent && !self.covered_by_overlay(x, y) && {
+            let log = self.agent_parts(editor).0;
+            log.contains(x, y) || (editor && self.layout.editor.contains(x, y)
+                && y >= log.y && y < log.bottom())
+        } {
             let dy = match delta {
                 MouseScrollDelta::LineDelta(_, v) => v * 45.,
                 MouseScrollDelta::PixelDelta(d) => d.y as f32,
@@ -263,6 +284,7 @@ impl App {
             let visible = ((self.agent_parts(editor).0.h - 18.) / 32.).clamp(1., 9.) as usize;
             let menu = &mut self.conversation.controls;
             if !menu.menu.is_empty() {
+                menu.selected_command = None;
                 menu.page = if dy > 0. {
                     menu.page.saturating_sub(1)
                 } else {

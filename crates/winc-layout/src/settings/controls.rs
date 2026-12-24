@@ -123,6 +123,7 @@ impl Setting {
             | Setting::MaxTabs
             | Setting::GitScanDepth
             | Setting::LspInitializeTimeout
+            | Setting::AgentEditorWidth
             | Setting::AiTimeout => SettingControl::Stepper,
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,

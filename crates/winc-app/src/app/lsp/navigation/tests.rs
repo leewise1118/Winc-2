@@ -8,6 +8,7 @@ use super::*;
 
 fn test_server() -> ServerKey {
     ServerKey {
+        workspace: None,
         root: "/work".into(),
         program: "server".into(),
         args: Vec::new(),

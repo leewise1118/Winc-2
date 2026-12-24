@@ -189,6 +189,7 @@ impl App {
     /// 执行对最近列表的修改 `change` 并写入状态文件，再转给其他窗口（见
     /// [`Self::receive_recent_change`]）。
     pub(super) fn change_recent(&mut self, change: RecentChange) {
+        self.update_workspace_preferences(&change);
         self.drop_pending_recent(&change);
         let local = change.clone();
         self.update_state(move |state| local.apply(state));

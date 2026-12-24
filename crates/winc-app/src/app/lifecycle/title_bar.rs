@@ -306,7 +306,7 @@ impl App {
                 }
             }
             WindowControl::Maximize => self.toggle_maximized(),
-            WindowControl::Close => self.request_close_window(),
+            WindowControl::Close => self.close_native_window(),
         }
     }
 

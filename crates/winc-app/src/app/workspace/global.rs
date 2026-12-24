@@ -458,6 +458,7 @@ impl App {
         match view {
             SidebarView::Debug => Some(self.panels.sidebar.debug_right),
             SidebarView::Files => self.config.ui_files_on_right,
+            SidebarView::Workspaces => self.config.ui_workspaces_on_right,
             SidebarView::Search => self.config.ui_search_on_right,
             SidebarView::Agent => return self.config.ui_agent_on_right.unwrap_or(true),
             SidebarView::Commit => self.config.ui_commit_on_right,
@@ -550,6 +551,7 @@ impl App {
         match view {
             SidebarView::Debug => return,
             SidebarView::Files => self.config.ui_files_on_right = right,
+            SidebarView::Workspaces => self.config.ui_workspaces_on_right = right,
             SidebarView::Search => self.config.ui_search_on_right = right,
             SidebarView::Agent => self.config.ui_agent_on_right = right,
             SidebarView::Commit => self.config.ui_commit_on_right = right,

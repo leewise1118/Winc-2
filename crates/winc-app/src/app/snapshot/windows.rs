@@ -7,6 +7,8 @@
 use super::*;
 use crate::winc::{Request, Winc};
 
+mod workspaces;
+
 /// 两个窗口：第一个开着 `name` 目录里的 `src/main.rs`，第二个在开始页。
 fn two_windows(
     name: &str,
@@ -21,6 +23,131 @@ fn two_windows(
     let a = winc.add_detached(app_with(&dir.join("src/main.rs"), false));
     let b = winc.add_detached(blank_app(false));
     (winc, a, b, dir)
+}
+
+#[test]
+fn title_bar_close_exits_with_multiple_workspaces() {
+    let dir = search_folder("title-close-first");
+    let other = sample_folder("title-close-second");
+    let mut winc = Winc::new(None, Some(crate::winc::Template {
+        config_path: None,
+        state_path: None,
+        backup_root: None,
+        themes: Arc::new(Themes::built_in()),
+    }));
+    let a = winc.add_detached(app_with(&dir.join("src/main.rs"), false));
+    winc.open_workspace(a, &other);
+    assert_eq!(winc.keys().len(), 2);
+    let b = winc.keys()[1];
+    winc.app(b).press_window_control(crate::app::WindowControl::Close);
+    assert!(winc.settle_for_test().1);
+    drop(winc);
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+#[test]
+fn workspace_switch_routes_input_after_original_workspace_closes() {
+    use crate::winc::Recipient;
+    let first = sample_folder("workspace-group-first");
+    let second = sample_folder("workspace-group-second");
+    let mut winc = Winc::new(None, Some(crate::winc::Template {
+        config_path: None,
+        state_path: None,
+        backup_root: None,
+        themes: Arc::new(Themes::built_in()),
+    }));
+    let host = winc.add_detached(blank_app(false));
+    let independent = winc.add_detached(blank_app(false));
+    winc.open_workspace(host, &first);
+    let a = winc.keys()[2];
+    winc.open_workspace(a, &second);
+    let b = winc.keys()[3];
+    assert_eq!(winc.recipient_for_test(Recipient::Host(host)), Some(b));
+    assert_eq!(winc.recipient_for_test(Recipient::Window(a)), Some(a));
+    assert!(winc.app(independent).frame.renderer.is_some());
+    assert!(winc.app(b).workspace_entries().iter().any(|e| e.key == Some(host) && e.path.is_none()));
+    winc.set_active(host);
+    winc.app(host).request_close_window();
+    winc.settle_for_test();
+    assert_eq!(winc.recipient_for_test(Recipient::Host(host)), Some(b));
+    assert_eq!(winc.recipient_for_test(Recipient::Window(host)), None);
+    winc.set_active(a);
+    assert_eq!(winc.recipient_for_test(Recipient::Host(host)), Some(a));
+    assert_eq!(winc.recipient_for_test(Recipient::Host(independent)), Some(independent));
+    paint(winc.app(a));
+    drop(winc);
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}
+
+#[test]
+fn workspace_switch_transfers_one_surface_and_preserves_drafts() {
+    let dir = search_folder("workspace-host");
+    let other = sample_folder("workspace-guest");
+    let mut winc = Winc::new(None, Some(crate::winc::Template {
+        config_path: None,
+        state_path: None,
+        backup_root: None,
+        themes: Arc::new(Themes::built_in()),
+    }));
+    let a = winc.add_detached(app_with(&dir.join("src/main.rs"), false));
+    winc.app(a).conversation.input.insert("draft A");
+    winc.app(a).run(Command::Insert("// unsaved".into()));
+    winc.open_workspace(a, &other);
+    let b = winc.keys()[1];
+    assert!(winc.app(a).frame.renderer.is_none());
+    assert!(winc.app(b).frame.renderer.is_some());
+    winc.app(b).conversation.input.insert("draft B");
+    winc.app(b).show_workspaces();
+    paint(winc.app(b));
+    let row = winc.app(b).hits.workspace_rows.iter().find(|(_, row)| row.entry.key == Some(a)).unwrap().0;
+    click(winc.app(b), (row.x + 40.0, row.y + 10.0));
+    let requests = winc.settle_for_test().0;
+    assert!(requests.iter().any(|r| matches!(r, Request::Focus(key, _) if *key == a)));
+    winc.set_active(a);
+    paint(winc.app(a));
+    assert!(winc.app(a).sidebar_view_shown(winc_layout::SidebarView::Workspaces));
+    assert!(winc.app(b).frame.renderer.is_none());
+    assert!(winc.app(a).editor.active().unwrap().is_dirty());
+    assert_eq!(winc.app(a).conversation.input.text(), "draft A");
+    winc.open_workspace(a, &other);
+    assert_eq!(winc.keys(), [a, b]);
+    assert_eq!(winc.app(b).conversation.input.text(), "draft B");
+    winc.app(b).request_close_window();
+    winc.settle_for_test();
+    assert_eq!(winc.keys(), [a]);
+    paint(winc.app(a));
+    drop(winc);
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+#[test]
+fn workspace_switch_keeps_other_editors_alive() {
+    let (mut winc, a, b, dir) = two_windows("workspace-switch");
+    let other = sample_folder("workspace-switch-other");
+    winc.settle_for_test();
+    winc.app(a).switch_workspace(&other);
+    let requests = winc.settle_for_test().0;
+    assert!(requests.iter().any(|r| matches!(r, Request::Workspace(from, p) if *from == a && p == &other)));
+    winc.app(b).open_path(&other);
+    winc.settle_for_test();
+    winc.app(a).conversation.input.insert("draft A");
+    winc.app(b).conversation.input.insert("draft B");
+    winc.app(a).state.recent.clear();
+    let entries = winc.app(a).workspace_entries();
+    assert_eq!(entries.iter().map(|e| e.key).collect::<Vec<_>>(), [Some(a), Some(b)]);
+    winc.app(a).switch_workspace(&other);
+    let requests = winc.settle_for_test().0;
+    assert!(requests.iter().any(|r| matches!(r, Request::Focus(key, _) if *key == b)));
+    assert_eq!(winc.app(a).conversation.input.text(), "draft A");
+    assert_eq!(winc.app(b).conversation.input.text(), "draft B");
+    assert_eq!(winc.app(a).session_path(), Some(dir.join("src").as_path()));
+    assert_eq!(winc.app(b).session_path(), Some(other.as_path()));
+    drop(winc);
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(other);
 }
 
 #[test]

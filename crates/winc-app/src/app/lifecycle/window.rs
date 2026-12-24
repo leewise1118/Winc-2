@@ -101,6 +101,9 @@ impl App {
     /// 全屏；否则先退出全屏，完成后再隐藏（[`App::finish_hiding`]）。
     pub(in crate::app) fn hide_window(&mut self) {
         self.window.hidden = true;
+        if self.window.has_siblings {
+            return;
+        }
         #[cfg(target_os = "macos")]
         if let Some(window) = (self.window.handle.as_ref()).filter(|w| w.fullscreen().is_some())
             && (self.link.shared.others() || self.link.traffic_lights.is_some())
@@ -851,6 +854,7 @@ pub(in crate::app) enum UnseenReclaim {
 
 /// 系统窗口及其状态：窗口句柄、是否有焦点、是否隐藏、是否由应用绘制窗口按钮、保存的位置。
 pub struct WindowState {
+    pub(crate) has_siblings: bool,
     pub(in crate::app) handle: Option<Arc<Window>>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
@@ -917,6 +921,7 @@ pub struct WindowState {
 impl Default for WindowState {
     fn default() -> Self {
         Self {
+            has_siblings: false,
             handle: None,
             controls: false,
             buttons: WindowControls::default(),

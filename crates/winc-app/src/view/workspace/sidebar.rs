@@ -64,6 +64,7 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
             SidebarView::Debug => draw_debug_sidebar(app, frame, side, right_side),
             SidebarView::Agent => draw_agent(app, frame, false),
             SidebarView::Commit => draw_commit_view(app, frame),
+            SidebarView::Workspaces => draw_workspaces(app, frame),
             SidebarView::Files => {
                 draw_project_header(app, frame);
                 draw_tree(app, frame);
@@ -404,6 +405,197 @@ fn draw_tree_tool_icon(
         TreeTool::Refresh => icons::refresh(frame, center, color, clip),
         TreeTool::CollapseAll => icons::collapse_all(frame, center, color, clip),
         TreeTool::Locate => icons::locate(frame, center, color, clip),
+    }
+}
+
+fn draw_workspaces(app: &mut App, frame: &mut Frame<'_>) {
+    use crate::app::workspace::switcher::{CLOSE_WIDTH, HEIGHT, Status};
+    let area = app.layout.workspaces;
+    if area.h < HEIGHT || area.w < 48. {
+        return;
+    }
+    let mut list_top = area.y + HEIGHT;
+    if let Some(rect) = app.workspace_filter_rect()
+        && let Some(mut field) = app.panels.sidebar.switcher.filter.take()
+    {
+        crate::view::draw_search_field(app, frame, rect, app.palette.sidebar_bg,
+            &mut field, Focus::WorkspaceFilter, t!("ws-filter"));
+        app.panels.sidebar.switcher.filter = Some(field);
+        list_top = rect.bottom() + 4.;
+    }
+    let p = &app.palette;
+    let (x, y) = app.mouse();
+    let header = Rect::new(area.x, area.y, area.w - HEIGHT, HEIGHT);
+    let add = Rect::new(header.right(), area.y, HEIGHT, HEIGHT);
+    frame.rect_clipped(Rect::new(area.x, header.bottom()-1., area.w, 1.), 0., p.separator, area);
+    let rows = app.workspace_list();
+    let capacity = ((area.bottom() - list_top) / HEIGHT) as usize;
+    if rows.is_empty() && !app.workspace_query().trim().is_empty() {
+        let hint = Rect::new(area.x, list_top, area.w, HEIGHT);
+        ui_text_small(frame, app, area.x + 12., hint, t!("ws-no-matches"), p.text_muted, area);
+    }
+    let panel = &mut app.panels.sidebar.switcher;
+    panel.max = rows.len().saturating_sub(capacity);
+    panel.offset = panel.offset.min(panel.max);
+    let offset = panel.offset;
+    let dragging = panel.dragging;
+    let archive = Rect::new(add.x-HEIGHT, area.y, HEIGHT, HEIGHT);
+    let search = Rect::new(archive.x-HEIGHT, area.y, HEIGHT, HEIGHT);
+    let header = Rect::new(area.x,area.y,(search.x-area.x).max(0.),HEIGHT);
+    let mut label = if panel.archived {t!("workspace-agent-archived")} else {t!("workspace-switcher")}.to_owned();
+    for (r,text,on) in [(archive,t!("ws-history"),panel.archived),(search,t!("ws-find"),panel.filter.is_some())] {
+        if on || r.contains(x,y) {frame.rect_clipped(r.inset(1.,4.),4.,p.hover,area);}
+        ui_text(frame,app,r.x+4.,r,text,if on {p.accent} else {p.text},r);
+    }
+    if app.panels.sidebar.switcher.max > 0 {
+        label.push_str(&format!(
+            "   {}\u{2013}{} / {}",
+            offset + 1,
+            offset + capacity,
+            rows.len()
+        ));
+    }
+    if add.contains(x, y) {
+        frame.rect_clipped(add, 4., p.hover, area);
+    }
+    ui_text(frame, app, header.x + 12., header, &label, p.text, header);
+    ui_text(frame, app, add.x + 15., add, "+", p.text, add);
+    let prefs = app.link.shared.workspace_prefs.borrow();
+    for (slot, item) in rows.into_iter().skip(offset).take(capacity).enumerate() {
+        let row = Rect::new(
+            area.x,
+            list_top + slot as f32 * HEIGHT,
+            area.w,
+            HEIGHT,
+        );
+        let entry = &item.entry;
+        let session = item.session.map(|i| &entry.sessions[i]);
+        let active = entry.key.is_some() && entry.key == app.link.key;
+        let hovered = row.contains(x, y);
+        if hovered || active && session.is_none_or(|s|s.current) {
+            frame.rect_clipped(row.inset(3., 1.), 4., p.hover, row);
+        }
+        if dragging && hovered {
+            frame.rect_clipped(
+                Rect::new(row.x + 3., row.y, row.w - 6., 2.),
+                1.,
+                p.accent,
+                row,
+            );
+        }
+        let state = session
+            .map(|s| s.status)
+            .or_else(|| entry.sessions.iter().map(|s| s.status).max())
+            .unwrap_or(Status::Idle);
+        let unread = session.map_or_else(
+            || entry.sessions.iter().filter(|s| s.unread).count(),
+            |s| usize::from(s.unread),
+        );
+        let (mark, color) = match state {
+            Status::Waiting => ("!", p.warning),
+            Status::Failed => ("\u{d7}", p.error),
+            Status::Running | Status::Compacting => ("", p.accent),
+            Status::Unread => ("\u{25cf}", p.accent),
+            Status::Idle => ("", p.text_dim),
+        };
+        let badge = if unread > 0 && session.is_none() {
+            format!("{mark}{unread}")
+        } else {
+            mark.to_owned()
+        };
+        let right = if entry.key.is_some() && session.is_none() {
+            row.right() - HEIGHT - CLOSE_WIDTH
+        } else {
+            row.right()
+        };
+        let running = session.map_or_else(
+            || entry.sessions.iter().filter(|s| s.status.running()).count(),
+            |s| usize::from(s.status.running()),
+        );
+        let mut end = right - 4.;
+        if running > 0 {
+            let mut label = if state == Status::Compacting && running == 1 {
+                t!("workspace-agent-compacting-short")
+            } else {
+                t!("workspace-agent-running")
+            }.to_owned();
+            if running > 1 {
+                label.push_str(&format!(" {running}"));
+            }
+            let width = frame.measure(Font::ui(app.fonts.ui_small), &label) + 16.;
+            let pill = Rect::new(end - width, row.y + (row.h - 20.) * 0.5, width, 20.);
+            frame.rect_clipped(pill, 10., p.accent_fill, row);
+            ui_text_small(frame, app, pill.x + 8., pill, &label, p.text_on_accent, row);
+            end = pill.x - 5.;
+        }
+        if !badge.is_empty() {
+            end -= frame.measure(Font::ui(app.fonts.ui_small), &badge) + 6.;
+            ui_text_small(frame, app, end + 3., row, &badge, color, row);
+        }
+        let clip = Rect::new(row.x, row.y, (end - row.x).max(0.), row.h);
+        if let Some(s) = session {
+            let selected = active && s.current;
+            ui_text_small(
+                frame,
+                app,
+                row.x + 34.,
+                row,
+                &s.title,
+                if selected { p.accent } else { p.text_muted },
+                clip,
+            );
+        } else {
+            if active {
+                frame.rect_clipped(
+                    Rect::new(row.x + 2., row.y + 5., 3., row.h - 10.),
+                    1.5,
+                    p.accent,
+                    row,
+                );
+            }
+            if entry.key.is_some() {
+                let toggle = if entry.sessions.is_empty() {
+                    "\u{2022}"
+                } else if prefs.collapsed(entry) {
+                    "\u{25b8}"
+                } else {
+                    "\u{25be}"
+                };
+                ui_text(frame, app, row.x + 9., row, toggle, p.accent, row);
+                let close = Rect::new(right, row.y + (HEIGHT - CLOSE_WIDTH) * 0.5, CLOSE_WIDTH, CLOSE_WIDTH);
+                let over_close = hovered && x >= right && x < close.right();
+                if over_close {
+                    frame.rect_clipped(close, 5., p.hover, row);
+                }
+                icons::close(frame, center(close), 6.5, if over_close { p.error } else { p.text_muted }, row);
+                ui_text(frame, app, close.right() + 15., row, "+", p.text_muted, row);
+            }
+            let (mut name, parent) = entry
+                .path
+                .as_deref()
+                .map(crate::app::folder_label)
+                .unwrap_or_else(|| (t!("workspace-sidebar-no-folder").to_owned(), String::new()));
+            let mut left = 24.;
+            if let Some(path) = &entry.path {
+                if let Some(alias) = app.state.recent_alias(path) {
+                    name = alias.to_owned();
+                }
+                if app.state.recent_pinned(path) {
+                    icons::pin(frame, (row.x + 26., row.y + 14.), p.text_dim, row);
+                    left = 36.;
+                }
+            }
+            let title = if parent.is_empty() { row } else {
+                Rect::new(row.x, row.y + 1., row.w, 21.)
+            };
+            ui_text(frame, app, row.x + left, title, &name,
+                if active { p.accent } else { p.text }, clip);
+            if !parent.is_empty() {
+                let detail = Rect::new(row.x, row.y + 21., row.w, 17.);
+                ui_text_small(frame, app, row.x + left, detail, &parent, p.text_dim, clip);
+            }
+        }
+        app.hits.workspace_rows.push((row, item));
     }
 }
 

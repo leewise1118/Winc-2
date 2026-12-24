@@ -73,6 +73,7 @@ pub(super) fn companion(shell: &Shell, root: &Path, vue: &Path) -> Result<Server
         });
     }
     Ok(ServerKey {
+        workspace: None,
         root: root.to_path_buf(),
         program,
         args: args.into_iter().map(Into::into).collect(),

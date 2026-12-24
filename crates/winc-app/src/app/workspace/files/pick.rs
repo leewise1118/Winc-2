@@ -31,6 +31,7 @@ pub enum Pick {
     SaveAs(DocumentId),
     /// 新建工作树对话框「位置」右端的目录按钮：选工作树放在哪个目录下面。
     WorktreeFolder,
+    Workspace,
     /// 选择要加为附加目录的目录。
     AddFolder,
     /// 设置中选择窗口的背景图片。
@@ -118,7 +119,7 @@ impl Pick {
             | Pick::DevelopmentPluginFolder
             | Pick::FolderOf(_)
             | Pick::WslFolder(_)
-            | Pick::WorktreeFolder
+            | Pick::Workspace | Pick::WorktreeFolder
             | Pick::AddFolder
             | Pick::Download(_)
             | Pick::PluginInputFolder { .. } => PickMode::OpenFolder,
@@ -143,7 +144,7 @@ impl Pick {
             Pick::OpenProject => t!("cmd-open-project"),
             Pick::KeyFile => t!("workspace-remote-dialog-key-choose"),
             Pick::RemoteServer(_) => t!("workspace-remote-import-choose"),
-            Pick::OpenFolder | Pick::FolderOf(_) | Pick::WorktreeFolder => t!("cmd-open-folder"),
+            Pick::OpenFolder | Pick::FolderOf(_) | Pick::Workspace | Pick::WorktreeFolder => t!("cmd-open-folder"),
             Pick::AddFolder => t!("cmd-add-folder"),
             Pick::WslFolder(_) => t!("cmd-open-wsl-folder"),
             Pick::SaveAs(_) => t!("cmd-save-as"),
@@ -226,7 +227,7 @@ impl App {
             Pick::Open
             | Pick::OpenFolder
             | Pick::WslFolder(_)
-            | Pick::WorktreeFolder
+            | Pick::Workspace | Pick::WorktreeFolder
             | Pick::AddFolder
             | Pick::BackgroundImage
             | Pick::OpenProject
@@ -414,7 +415,7 @@ impl App {
             | Pick::OpenFolder
             | Pick::FolderOf(_)
             | Pick::WslFolder(_)
-            | Pick::WorktreeFolder
+            | Pick::Workspace | Pick::WorktreeFolder
             | Pick::AddFolder
             | Pick::BackgroundImage
             | Pick::KeyFile
@@ -440,6 +441,7 @@ impl App {
         match kind {
             Pick::Open => self.open_picked_file(&path),
             Pick::OpenFolder | Pick::FolderOf(_) | Pick::WslFolder(_) => self.open_path(&path),
+            Pick::Workspace => self.switch_workspace(&path),
             Pick::WorktreeFolder => self.worktree_folder_picked(path),
             Pick::AddFolder => self.add_folder(&path),
             Pick::BackgroundImage => self.set_background_image(Some(path)),

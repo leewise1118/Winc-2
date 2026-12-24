@@ -196,6 +196,7 @@ impl Setting {
             Setting::AiReasoningEffort => Some(t!("settings-ai-effort-desc")),
             Setting::AiCommitPrompt => Some(t!("settings-ai-commit-prompt-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
+            Setting::AgentEditorWidth => Some(t!("settings-agent-editor-width-desc")),
             Setting::TerminalStartFolder => Some(t!("settings-terminal-start-folder-desc")),
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),

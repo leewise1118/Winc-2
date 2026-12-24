@@ -161,6 +161,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         | FormKind::ForwardPort(_)
         | FormKind::GoToRevision
         | FormKind::CompareRevision { .. }
+        | FormKind::Thread(..)
         | FormKind::RenameGroup(_)
         | FormKind::AddRepository => {
             return draw_question(app, frame, layout);

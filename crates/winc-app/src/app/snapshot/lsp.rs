@@ -226,6 +226,7 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     let id = app.editor.active().unwrap().id;
     app.probe_lsp(id, false);
     let key = ServerKey {
+        workspace: None,
         root: dir.clone(),
         program: script,
         args: vec![uri.into(), trace.clone().into_os_string(), mode.into()],
@@ -887,6 +888,7 @@ fn plugin_servers_found_in_project_folders_ask_before_starting() {
     let id = app.editor.active().unwrap().id;
     app.probe_lsp(id, false);
     let key = ServerKey {
+        workspace: None,
         root: dir.clone(),
         program: script,
         args: vec![uri.into(), trace.clone().into_os_string(), "ok".into()],

@@ -25,7 +25,7 @@ pub(super) fn activity_time(record: &Json) -> u64 {
         )
 }
 
-fn read_records(path: &std::path::Path) -> Vec<Json> {
+pub(super) fn read_records(path: &std::path::Path) -> Vec<Json> {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|s| Json::parse(&s))
@@ -77,13 +77,18 @@ fn agent_history_merges_parallel_profiles_without_duplicate_sessions() {
     );
 }
 
+pub(super) static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 impl Conversation {
-    fn history_path(&self) -> Option<PathBuf> {
+    pub(super) fn history_path(&self) -> Option<PathBuf> {
+        Self::history_file(&self.cwd)
+    }
+    pub(super) fn history_file(cwd: &std::path::Path) -> Option<PathBuf> {
         use sha2::{Digest, Sha256};
-        if self.cwd.as_os_str().is_empty() {
+        if cwd.as_os_str().is_empty() {
             return None;
         }
-        let key = Sha256::digest(self.cwd.as_os_str().as_encoded_bytes());
+        let key = Sha256::digest(cwd.as_os_str().as_encoded_bytes());
         Some(
             winc_config::config_path()?
                 .parent()?
@@ -95,6 +100,9 @@ impl Conversation {
         let Some(path) = self.history_path() else {
             return Vec::new();
         };
+        Self::records_at(path)
+    }
+    pub(super) fn records_at(path: PathBuf) -> Vec<Json> {
         let local = read_records(&path);
         let Some(dir) = std::env::var_os("WINC_AGENT_HISTORY_PEER") else {
             return merged_records(local, Vec::new());
@@ -103,7 +111,7 @@ impl Conversation {
         merged_records(local, read_records(&peer))
     }
     pub(super) fn archive(&self) {
-        if (self.controls.readonly && !self.archived) || self.messages.is_empty() {
+        if self.deleted || (self.controls.readonly && !self.archived) || self.messages.is_empty() {
             return;
         }
         let (Some(path), Some(id), Some(profile)) = (
@@ -176,7 +184,8 @@ impl Conversation {
             Json::Object(BTreeMap::from([
                 ("sessionId".into(), Json::String(id.clone())),
                 ("profile".into(), Json::String(profile.clone())),
-                ("title".into(), Json::String(title)),
+                ("title".into(), Json::String(self.custom_title.clone().unwrap_or(title))),
+                ("customTitle".into(), self.custom_title.clone().map(Json::String).unwrap_or(Json::Null)),
                 ("archived".into(), Json::Bool(self.archived)),
                 ("time".into(), Json::Number(now as f64)),
                 (
@@ -188,7 +197,9 @@ impl Conversation {
         );
         records.sort_by_key(|r| std::cmp::Reverse(activity_time(r)));
         records.truncate(50);
-        let _ = winc_config::files::write_private(&path, Json::Array(records).compact());
+        if winc_config::files::write_private(&path, Json::Array(records).compact()).is_ok() {
+            REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
     pub(super) fn history(&mut self) {
         self.history_filter("", false);
@@ -236,6 +247,7 @@ impl Conversation {
         self.controls.profiles = profiles;
         self.input = TextField::multiline();
         self.activity_time = activity_time(r);
+        self.custom_title = r.get("customTitle").and_then(Json::as_str).map(str::to_owned);
         self.controls.readonly = true;
         self.archived = r.get("archived").and_then(Json::as_bool).unwrap_or(false);
         self.controls.profile = r.get("profile").and_then(Json::as_str).map(String::from);

@@ -56,6 +56,7 @@ pub(crate) enum FormKind {
     /// 手动添加仓库：输入仓库中一个目录的路径，绝对路径或相对于打开的目录。
     AddRepository,
     /// 为指定的最近目录或项目设置别名。
+    Thread(u64,crate::app::workspace::switcher::SessionAction),
     RenameGroup(PathBuf),
     /// 交互式变基。
     Rebase(Box<RebaseForm>),
@@ -138,6 +139,7 @@ impl FormKind {
             FormKind::GoToRevision => Some(QuestionView::go_to_revision()),
             FormKind::CompareRevision { commit } => Some(QuestionView::compare_revision(commit)),
             FormKind::AddRepository => Some(QuestionView::add_repository()),
+            FormKind::Thread(_,a) => Some(QuestionView::thread(*a)),
             FormKind::RenameGroup(_) => Some(QuestionView::rename_group()),
             FormKind::Worktree
             | FormKind::Branch { .. }
@@ -597,10 +599,10 @@ impl App {
                     dir: None,
                 }
             }
-            FormKind::RenameGroup(_) => FormPlan {
+            FormKind::Thread(_,_) | FormKind::RenameGroup(_) => FormPlan {
                 problem: None,
                 problem_in: None,
-                confirm: t!("workspace-group-rename-button"),
+                confirm: if matches!(dialog.kind, FormKind::Thread(..)) { t!("ws-ok") } else { t!("workspace-group-rename-button") },
                 enabled: true,
                 base: String::new(),
                 base_enabled: false,
@@ -857,6 +859,12 @@ impl App {
             self.compare_log_with_revision(commit, revision);
             return;
         }
+        if let FormKind::Thread(id,action) = dialog.kind {
+            let text=dialog.name.text().trim().to_owned();
+            self.close_form_dialog();
+            self.apply_thread_action(id,action,&text);
+            return;
+        }
         if let FormKind::RenameGroup(folder) = &dialog.kind {
             let (folder, name) = (folder.clone(), dialog.name.text().to_owned());
             self.close_form_dialog();
@@ -897,6 +905,7 @@ impl App {
             | FormKind::ForwardPort(_)
             | FormKind::GoToRevision
             | FormKind::CompareRevision { .. }
+            | FormKind::Thread(..)
             | FormKind::RenameGroup(_)
             | FormKind::AddRepository => {}
             FormKind::Clone(_) => self.submit_clone(),

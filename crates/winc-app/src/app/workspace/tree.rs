@@ -228,6 +228,7 @@ impl App {
         matches!(
             self.focus,
             Focus::Agent
+                | Focus::WorkspaceFilter
                 | Focus::Tree
                 | Focus::GlobalQuery
                 | Focus::GlobalReplace
@@ -465,7 +466,7 @@ impl App {
         let focus = match (next, active) {
             (true, Some(SidebarView::Files)) => Focus::Tree,
             (true, Some(SidebarView::Search)) => Focus::GlobalQuery,
-            (true, Some(SidebarView::Debug)) => Focus::Editor,
+            (true, Some(SidebarView::Debug | SidebarView::Workspaces)) => Focus::Editor,
             (true, Some(SidebarView::Agent)) => Focus::Agent,
             (true, Some(SidebarView::Commit)) => self.commit_view_focus(),
             (true, None) => return,
@@ -483,6 +484,7 @@ impl App {
     pub(in crate::app) fn focus_on_sidebar_side(&self, right: bool) -> bool {
         let view = match self.focus {
             Focus::Agent => SidebarView::Agent,
+            Focus::WorkspaceFilter => SidebarView::Workspaces,
             Focus::Tree | Focus::TreeFilter => SidebarView::Files,
             Focus::GlobalQuery
             | Focus::GlobalReplace

@@ -361,7 +361,7 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             use crate::app::workspace::AgentHit::*;
             let editor = app.agent_in_editor();
             let (row, dock, split) = app.agent_header(editor);
-            let (profile, new) = App::agent_header_actions(row);
+            let (profile, new) = app.agent_header_actions(row);
             let (log, input, send) = app.agent_parts(editor);
             let c = &app.conversation;
             let (rect, label) = match hit {

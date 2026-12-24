@@ -150,11 +150,16 @@ fn agent_panel_workspace_round_trip() {
     app.conversation.controls.profile = Some("mock".into());
     app.conversation.transcript.scroll = Some(47.);
     app.conversation.controls.follow = true;
-    let saved = app.agent_panel_state();
+    let mut saved = app.agent_panel_state();
+    assert!(saved.get("list").is_none());
+    if let winc_config::Json::Object(fields) = &mut saved {
+        fields.insert("list".into(), winc_config::Json::Bool(true));
+    }
     let mut next = app_with(&path, false);
     next.apply_agent_panel(&saved);
     assert!(next.agent_in_editor() && next.editor.panes.is_split());
-    assert!(next.agent_sidebar.open);
+    assert!(!next.agent_sidebar.open);
+    assert!(next.sidebar_view_shown(SidebarView::Workspaces));
     assert_eq!(next.conversation.input.text(), "one\ntwo");
     assert_eq!(next.conversation.controls.profile.as_deref(), Some("mock"));
     assert_eq!(next.conversation.transcript.scroll, Some(47.));
@@ -469,7 +474,7 @@ fn agent_tab_after_markdown_preview_receives_clicks() {
     click(&mut app, agent);
     paint(&mut app);
     assert!(app.agent_in_editor());
-    let (profile, _) = App::agent_header_actions(app.agent_header(true).0);
+    let (profile, _) = app.agent_header_actions(app.agent_header(true).0);
     agent_cursor(&mut app, profile, winit::window::CursorIcon::Pointer);
     let input = app.agent_parts(true).1;
     click(&mut app, (input.x + 12., input.y + 12.));
@@ -491,7 +496,7 @@ fn agent_cursor_tracks_controls_and_background_panes() {
         paint(&mut app);
         let editor = app.agent_in_editor();
         let (row, dock, split) = app.agent_header(editor);
-        let (profile, new) = App::agent_header_actions(row);
+        let (profile, new) = app.agent_header_actions(row);
         let (log, input, send) = app.agent_parts(editor);
         let follow = app.agent_follow_rect(input, send);
         app.conversation.failed = false;
@@ -598,8 +603,8 @@ fn agent_panel_header_moves_and_docks_on_the_selected_side() {
     );
     paint(&mut app);
     assert_eq!(app.editor.tab_count(), 2);
-    let editor = app.layout.editor;
-    click(&mut app, (editor.right() - 16.0, editor.y + 16.0));
+    let (_, dock, _) = app.agent_header(true);
+    click(&mut app, (dock.x + dock.w * 0.5, dock.y + dock.h * 0.5));
     paint(&mut app);
     assert_eq!(app.editor.tab_count(), 1);
     assert_eq!(app.sidebar_active_view(false), Some(SidebarView::Agent));
@@ -1080,6 +1085,34 @@ fn agent_parallel_drafts_and_queued_edits_are_independent() {
 }
 
 #[test]
+fn agent_skills_are_visible_and_inserted_without_submitting() {
+    use winit::keyboard::NamedKey;
+    let mut app = app_with(&sample_folder("agent-skills"), false);
+    app.run_action(Action::ToggleAgent);
+    paint(&mut app);
+    let c = &mut app.conversation;
+    c.input.set_text("/");
+    c.controls.commands = (0..15).map(|n| format!("/cmd{n}")).collect();
+    c.controls.commands.extend(["$code-review".into(), "$drawio".into()]);
+    app.agent_suggestions();
+    assert!(app.conversation.controls.menu.iter().take(9).any(|(label,_)| label.contains("drawio")));
+    for prefix in ["/dr", "/$dr", "$dr"] {
+        app.conversation.input.set_text(prefix);
+        app.agent_suggestions();
+        assert_eq!(app.conversation.controls.menu.len(), 1);
+        assert!(app.command_suggestion_key(NamedKey::Tab));
+        assert_eq!(app.conversation.input.text(), "$drawio ");
+    }
+    app.conversation.input.set_text("$");
+    assert!(app.command_suggestion_key(NamedKey::ArrowDown));
+    assert!(app.command_suggestion_key(NamedKey::ArrowDown));
+    assert!(app.command_suggestion_key(NamedKey::Enter));
+    assert_eq!(app.conversation.input.text(), "$drawio ");
+    app.conversation.input.set_text("/history");
+    assert!(!app.command_suggestion_key(NamedKey::Enter));
+}
+
+#[test]
 fn agent_symbol_context_and_session_menu() {
     let dir = sample_folder("agent-symbol-refs");
     let mut app = app_with(&dir.join("src/main.rs"), false);
@@ -1163,6 +1196,41 @@ fn agent_sidebar_and_git_attachment_have_independent_targets() {
     paint(&mut app);
     click(&mut app, (log.right() - 12., y));
     assert!(app.conversation.extra.is_empty());
+}
+
+#[test]
+fn agent_editor_centers_the_conversation_without_narrowing_split_panes() {
+    let path = sample_folder("agent-centered-column").join("short.rs");
+    let mut app = app_with(&path, false);
+    app.run_action(Action::ToggleAgent);
+    let side = app.sidebar_view_rect(SidebarView::Agent);
+    assert_eq!(app.agent_area(false), side);
+    app.run_action(Action::AgentToEditor);
+    for width in [1600., 1051., 856., 490.] {
+        app.layout.editor.x = 125.;
+        app.layout.editor.w = width;
+        let (log, input, send) = app.agent_parts(true);
+        let header = app.agent_header(true).0;
+        assert_eq!(log.w, (width - 16.).min(840.));
+        assert_eq!((input.x, input.w), (log.x, log.w));
+        assert_eq!(header.x + 8., input.x);
+        assert!((input.x + input.w * 0.5 - 125. - width * 0.5).abs() <= 0.5);
+        assert!(send.right() <= input.right());
+    }
+    app.layout.editor.w = 1600.;
+    let setting = winc_layout::Setting::AgentEditorWidth;
+    app.settings_adjust(setting, false);
+    assert_eq!(app.agent_parts(true).1.w, 820.);
+    let (saved, problems) = winc_config::Config::parse(&app.config.to_json());
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(saved.ui_agent_editor_width, Some(820));
+    app.settings_adjust(setting, true);
+    assert_eq!(app.config.ui_agent_editor_width, None);
+    app.config.ui_agent_editor_width = Some(1015);
+    let (log, input, _) = app.agent_parts(true);
+    assert_eq!((log.w, input.w), (1015., 1015.));
+    app.layout.editor.w = 500.;
+    assert_eq!(app.agent_parts(true).1.w, 484.);
 }
 
 #[test]

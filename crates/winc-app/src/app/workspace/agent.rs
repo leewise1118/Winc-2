@@ -157,12 +157,23 @@ impl App {
         self.forget_closed_panes();
     }
 
+    pub(in crate::app) fn agent_area(&self, editor: bool) -> Rect {
+        if !editor {
+            return self.sidebar_view_rect(SidebarView::Agent);
+        }
+        // 对话列两侧各留 8 个逻辑像素，与输入框和消息区的边距一致。
+        let width = self.config.ui_agent_editor_width
+            .unwrap_or(winc_config::Config::AGENT_EDITOR_WIDTH) as f32 + 2. * 8.;
+        let mut area = self.layout.editor;
+        if area.w > width {
+            area.x += ((area.w - width) * 0.5).round();
+            area.w = width;
+        }
+        area
+    }
+
     pub(crate) fn agent_header(&self, editor: bool) -> (Rect, Rect, Rect) {
-        let area = if editor {
-            self.layout.editor
-        } else {
-            self.sidebar_view_rect(SidebarView::Agent)
-        };
+        let area = self.agent_area(editor);
         let y = if editor {
             area.y
         } else {
@@ -178,9 +189,10 @@ impl App {
         (row, move_button, split)
     }
 
-    pub(crate) fn agent_header_actions(row: Rect) -> (Rect, Rect) {
+    pub(crate) fn agent_header_actions(&self,row: Rect) -> (Rect, Rect) {
+        let start=if self.link.key.is_some(){4.}else{36.};
         (
-            Rect::new(row.x + 36., row.y + 5., (row.w - 190.).clamp(0., 204.), 30.).intersect(row),
+            Rect::new(row.x + start, row.y + 5., (row.w - 154. - start).clamp(0., 204.), 30.).intersect(row),
             Rect::new(row.right() - 120., row.y + 5., 55., 30.).intersect(row),
         )
     }
@@ -228,8 +240,9 @@ impl App {
         use AgentHit::*;
         let (row, dock, split) = self.agent_header(editor);
         if row.contains(x, y) {
-            let (profile, new) = Self::agent_header_actions(row);
+            let (profile, new) = self.agent_header_actions(row);
             let (sessions, git) = Self::agent_navigation(row);
+            let sessions = if self.link.key.is_some() { Rect::new(0.,0.,0.,0.) } else {sessions};
             return [
                 (dock, Dock),
                 (split, Split),
@@ -428,7 +441,7 @@ impl App {
             PatchPreview => self.preview_agent_patch(),
             Profile => {
                 self.conversation.controls.profile_menu();
-                self.show_agent_menu(Self::agent_header_actions(self.agent_header(editor).0).0);
+                self.show_agent_menu(self.agent_header_actions(self.agent_header(editor).0).0);
             }
             Selector(i) => {
                 let c = &mut self.conversation;

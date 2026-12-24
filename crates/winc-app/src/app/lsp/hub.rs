@@ -272,6 +272,7 @@ impl Hub {
         }
         let found = self.servers.iter().filter(|(other, server)| {
             server.live()
+                && other.same_workspace(key)
                 && other.same_command(key)
                 && other.project == key.project
                 && (key.project.is_none() || other.root == key.root)
@@ -524,6 +525,7 @@ impl Hub {
         vue::hosts_plugin(key)
             && self.servers.iter().any(|(other, other_server)| {
                 other.as_ref() != key
+                    && other.same_workspace(key)
                     && other.root == key.root
                     && other_server.live()
                     && (other_server.caps.is_none() || other_server.has_activity())
@@ -1066,7 +1068,10 @@ impl Hub {
     fn bridge(&mut self, from: &ServerKey, request: TsserverRequest) {
         let target = self
             .servers()
-            .find(|(key, server)| key.root == from.root && vue::hosts_plugin(key) && server.live())
+            .find(|(key, server)| {
+                key.root == from.root && key.same_workspace(from)
+                    && vue::hosts_plugin(key) && server.live()
+            })
             .map(|(key, server)| (key.clone(), server.caps.is_some()));
         match target {
             Some((to, true)) => self.send_bridged(&to, from.clone(), request),

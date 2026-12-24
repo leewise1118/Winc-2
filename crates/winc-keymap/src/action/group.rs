@@ -237,6 +237,14 @@ impl Action {
             | DockAgent
             | SplitAgent
             | AgentToEditor
+            | ToggleWorkspaces
+            | OpenWorkspace
+            | PreviousWorkspace
+            | NextWorkspace
+            | NewWorkspaceSession
+            | SearchWorkspaceSessions
+            | ToggleWorkspaceArchive
+            | CloseWorkspace
             | ToggleAgent
             | AttachAgentContext
             | ShowOutline

@@ -393,6 +393,9 @@ impl App {
         if let Some(other) = self.agent_sessions.get_mut(index) {
             self.conversation.controls.popup.clear();
             std::mem::swap(&mut self.conversation, other);
+            if !self.conversation.started && self.conversation.workspace.is_some() {
+                self.start_agent(false);
+            }
             self.follow_activity();
         }
     }
@@ -446,6 +449,7 @@ pub(crate) struct SessionSidebar {
     pub(crate) archived: bool,
     pub(crate) scroll: f32,
     pub(super) width: Option<f32>,
+    pub(super) history_cache: super::workspace_sessions::Cache,
     records: Vec<Json>,
 }
 
@@ -459,6 +463,13 @@ impl Conversation {
 
 impl App {
     pub(in crate::app) fn show_sessions(&mut self, archived: bool) {
+        if self.link.key.is_some() {
+            self.agent_sidebar.open = false;
+            self.panels.sidebar.switcher.archived = archived;
+            self.panels.sidebar.switcher.offset = 0;
+            self.show_workspaces();
+            return;
+        }
         let mut records = self.conversation.records();
         records.retain(|r| {
             r.get("archived").and_then(Json::as_bool).unwrap_or(false) == archived
@@ -466,6 +477,7 @@ impl App {
                 && !self.agent_sessions.iter().any(|c| c.matches_record(r))
         });
         self.agent_sidebar = SessionSidebar {
+            history_cache: Default::default(),
             open: true,
             detail: self.agent_sidebar.detail,
             width: self.agent_sidebar.width,

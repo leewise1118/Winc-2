@@ -113,6 +113,14 @@ fn vscode_linux_navigation_and_f13_to_f24_parse_roundtrip() {
         vec![parse_spec("cmd+j").unwrap()]
     );
     let win_vs = Custom::default().apply(Preset::VsCode, Os::Windows);
+    for preset in [Preset::VsCode, Preset::Idea, Preset::Eclipse] {
+        let defaults = Custom::default().apply(preset, Os::Windows);
+        assert_eq!(
+            bindings_of(&defaults, Action::LspComplete),
+            vec![parse_spec("ctrl+i").unwrap()]
+        );
+        assert!(!defaults.iter().any(|b| b.first == parse_spec("ctrl+space").unwrap().0));
+    }
     assert_eq!(
         bindings_of(&win_vs, Action::ToggleBlockComment),
         vec![parse_spec("shift+alt+a").unwrap()]
@@ -283,6 +291,28 @@ fn narrower_scope_coexists_with_global_while_same_scope_yields() {
         vec![When::Tree]
     );
     assert_eq!(Action::FindInFolder.unbound_scope(), When::Tree);
+}
+
+#[test]
+fn workspace_shortcuts_reach_every_context() {
+    for preset in Preset::ALL {
+        for os in [Os::Mac, Os::Windows, Os::Linux] {
+            let table = Custom::default().apply(preset, os);
+            let prefix = if os == Os::Mac { "ctrl+cmd" } else { "ctrl+alt" };
+            for (key, action) in [
+                ("w", Action::ToggleWorkspaces),
+                ("o", Action::OpenWorkspace),
+                ("pageup", Action::PreviousWorkspace),
+                ("pagedown", Action::NextWorkspace),
+                ("n", Action::NewWorkspaceSession),
+            ] {
+                let (stroke, _) = parse_spec(&format!("{prefix}+{key}")).unwrap();
+                for context in [Context::Editor, Context::Tree, Context::Terminal, Context::Other] {
+                    assert_eq!(lookup(&table, stroke, None, context), Lookup::Run(vec![action]));
+                }
+            }
+        }
+    }
 }
 
 #[test]

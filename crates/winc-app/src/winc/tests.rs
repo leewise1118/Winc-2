@@ -4,6 +4,10 @@
 use super::*;
 
 impl Winc {
+    pub(crate) fn recipient_for_test(&mut self, to: super::Recipient) -> Option<WindowKey> {
+        self.recipient(to)?.link.key
+    }
+
     /// 加入一个窗口，返回分到的编号（测试没有事件循环，用不到代理）。
     pub(crate) fn add_detached(&mut self, app: App) -> WindowKey {
         let (key, _) = self.reserve();
@@ -41,7 +45,6 @@ impl Winc {
     }
 
     /// 测试用：取出各语言服务器进程的事件并交给各窗口，与唤醒事件到达后相同。
-    #[cfg(unix)]
     pub(crate) fn poll_lsp_for_test(&mut self) {
         self.shared.lsp.borrow_mut().drain(None);
         self.deliver_lsp();
