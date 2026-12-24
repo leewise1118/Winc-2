@@ -202,6 +202,9 @@ impl Desktop {
             wake,
         })
     }
+    pub fn wake_pending(&self) {
+        (self.wake)()
+    }
     pub fn status(&self) -> Service {
         self.state.lock().unwrap().clone()
     }

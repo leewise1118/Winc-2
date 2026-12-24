@@ -135,3 +135,48 @@ fn snapshot_and_history_are_disjoint() {
         matches!(page,Frame::History{messages,..} if messages.len()==1 && messages[0].turn=="t1")
     );
 }
+
+#[test]
+fn library_and_create_require_scope_and_reject_old_commands() {
+    let mut s = session();
+    let create = || Request::Create {
+        id: "new".into(),
+        epoch: "e".into(),
+        session: "s".into(),
+        revision: 0,
+    };
+    assert!(matches!(
+        s.handle("phone", Request::Sessions, |_| panic!()),
+        Frame::Error { .. }
+    ));
+    s.allow_control(true);
+    check(s.handle("phone", create(), |_| panic!()), Status::ReadOnly);
+    s.library = Some(vec![]);
+    let (_, mut rx) = s.subscribe(hello(0)).unwrap();
+    check(
+        s.handle("other", create(), |a| {
+            matches!(a, winc_bridge::session::Action::Create)
+        }),
+        Status::Queued,
+    );
+    check(s.handle("other", create(), |_| panic!()), Status::Queued);
+    check(
+        s.handle("other", prompt("race", "x"), |_| panic!()),
+        Status::Busy,
+    );
+    s.bind_new("next".into());
+    assert!(
+        matches!(rx.try_recv(),Ok(Frame::Ready{session,snapshot:Some(rows),..}) if session=="next" && rows.is_empty())
+    );
+    check(
+        s.handle("other", prompt("old", "x"), |_| panic!()),
+        Status::Stale,
+    );
+    assert!(matches!(
+        &s.subscribe(hello(0)).unwrap().0[0],
+        Frame::Ready {
+            snapshot: Some(_),
+            ..
+        }
+    ));
+}

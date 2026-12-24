@@ -17,6 +17,16 @@ wire! {
     pub enum Request {
         #[serde(rename="hello")]
         Hello { v:u16, epoch:Option<String>, after:Option<u64> },
+        #[serde(rename="sessions.list")]
+        Sessions,
+        #[serde(rename="panel.list")]
+        PanelList,
+        #[serde(rename="panel.open")]
+        PanelOpen { id:String,epoch:String,session:String,revision:u64,cwd:String,target:Option<String> },
+        #[serde(rename="panel.decide")]
+        PanelDecide { id:String,epoch:String,session:String,turn:String,row:usize,allow:bool },
+        #[serde(rename="sessions.create")]
+        Create { id:String, epoch:String, session:String, revision:u64 },
         #[serde(rename="messages.before")]
         Before { id:String },
         #[serde(rename="command.status")]
@@ -53,6 +63,12 @@ wire! {
     pub struct Line { pub old:Option<u32>, pub new:Option<u32>, pub text:String }
     #[serde(tag="type")]
     pub enum Frame {
+        #[serde(rename="sessions.list")]
+        Sessions { entries: Vec<(String, Vec<(bool,String)>)> },
+        #[serde(rename="panel.list")]
+        PanelList { roots: Vec<String>, entries: Vec<(String,String,String,Vec<(bool,String)>)> },
+        #[serde(rename="panel.permission")]
+        PanelPermission {seq:u64,turn:String,row:usize,command:String,directory:String,once:bool},
         #[serde(rename="ready")]
         Ready { epoch:String, session:String, seq:u64, state:State, revision:u64,
             can_control:bool, turn:Option<String>, workspace:Option<String>, snapshot:Option<Vec<Message>> },

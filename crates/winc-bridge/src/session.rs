@@ -7,6 +7,9 @@ use winc_protocol::{Frame, Message, Request, Role, Source, State, Status, VERSIO
 pub enum Action<'a> {
     Send(&'a str),
     Cancel,
+    Create,
+    Open(&'a str, Option<&'a str>),
+    Decide(usize, bool),
 }
 
 pub struct Session {
@@ -14,6 +17,9 @@ pub struct Session {
     id: String,
     workspace: String,
     control: bool,
+    pub library: Option<Vec<(String, Vec<(bool, String)>)>>,
+    pub panel: Option<Frame>,
+    creating: bool,
     revision: u64,
     seq: u64,
     state: State,
@@ -33,6 +39,9 @@ impl Session {
             id,
             workspace,
             control: false,
+            library: None,
+            panel: None,
+            creating: false,
             revision: 0,
             seq: 0,
             state: State::Idle,
@@ -43,6 +52,44 @@ impl Session {
             bytes: 0,
             results: HashMap::new(),
             events: broadcast::channel(128).0,
+        }
+    }
+    pub fn ask(&mut self, row: usize, command: String, directory: String, once: bool) {
+        if self.panel.is_some()
+            && let Some(turn) = self.turn.clone()
+        {
+            self.publish(|seq| Frame::PanelPermission {
+                seq,
+                turn,
+                row,
+                command,
+                directory,
+                once,
+            });
+        }
+    }
+    pub fn bind_new(&mut self, id: String) {
+        self.id = id;
+        self.creating = false;
+        self.seq += 1;
+        self.revision = if self.panel.is_some() {
+            self.revision + 1
+        } else {
+            0
+        };
+        self.state = State::Idle;
+        self.log.clear();
+        self.bytes = 0;
+        self.messages.clear();
+        let (frames, _) = self
+            .subscribe(Request::Hello {
+                v: VERSION,
+                epoch: None,
+                after: None,
+            })
+            .unwrap();
+        for frame in frames {
+            let _ = self.events.send(frame);
         }
     }
     pub fn allow_control(&mut self, enabled: bool) {
@@ -200,6 +247,28 @@ impl Session {
         dispatch: impl FnOnce(Action<'_>) -> bool,
     ) -> Frame {
         let (id, epoch, session) = match &req {
+            Request::PanelList => {
+                return self.panel.clone().unwrap_or(Frame::PanelList {
+                    roots: vec![],
+                    entries: vec![],
+                });
+            }
+            Request::PanelOpen {
+                id, epoch, session, ..
+            }
+            | Request::PanelDecide {
+                id, epoch, session, ..
+            } => (id, epoch, session),
+            Request::Sessions => {
+                return match &self.library {
+                    Some(entries) => Frame::Sessions {
+                        entries: entries.clone(),
+                    },
+                    None => Frame::Error {
+                        code: "history_disabled".into(),
+                    },
+                };
+            }
             Request::Before { id } => {
                 let Some(pos) = self.messages.iter().position(|m| m.id == *id) else {
                     return Frame::Error {
@@ -222,7 +291,10 @@ impl Session {
                         turn: None,
                     });
             }
-            Request::Send {
+            Request::Create {
+                id, epoch, session, ..
+            }
+            | Request::Send {
                 id, epoch, session, ..
             }
             | Request::Cancel {
@@ -259,6 +331,52 @@ impl Session {
         }
         let result = match &req {
             _ if !self.control => ack(Status::ReadOnly, None),
+            _ if self.creating => ack(Status::Busy, None),
+            Request::PanelOpen { .. } | Request::PanelDecide { .. } if self.panel.is_none() => {
+                ack(Status::ReadOnly, None)
+            }
+            Request::PanelOpen {
+                revision,
+                cwd,
+                target,
+                ..
+            } => {
+                if self.turn.is_some() || *revision != self.revision {
+                    ack(Status::Stale, None)
+                } else if dispatch(Action::Open(cwd, target.as_deref())) {
+                    self.creating = true;
+                    ack(Status::Queued, None)
+                } else {
+                    ack(Status::Unavailable, None)
+                }
+            }
+            Request::PanelDecide {
+                turn, row, allow, ..
+            } => {
+                if self.turn.as_ref() != Some(turn) {
+                    ack(Status::Stale, None)
+                } else if dispatch(Action::Decide(*row, *allow)) {
+                    ack(Status::Queued, None)
+                } else {
+                    ack(Status::Unavailable, None)
+                }
+            }
+            Request::Create { .. } if self.library.is_none() => ack(Status::ReadOnly, None),
+            Request::Create { revision, .. } if self.revision != *revision => {
+                ack(Status::Stale, None)
+            }
+            Request::Create { .. } if self.turn.is_some() => ack(Status::Busy, None),
+            Request::Create { .. } => {
+                self.creating = dispatch(Action::Create);
+                ack(
+                    if self.creating {
+                        Status::Queued
+                    } else {
+                        Status::Unavailable
+                    },
+                    None,
+                )
+            }
             Request::Send { text, .. } if text.trim().is_empty() || text.len() > 32768 => {
                 ack(Status::Invalid, None)
             }

@@ -97,15 +97,17 @@ async fn mobile_interop() {
     })
     .await
     .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:47881")
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap();
     let (bridge, key, mut queue) = Bridge::open(|| {}).unwrap();
     let mut s = Session::new(bridge.epoch(), "fixture".into(), "test".into());
     s.allow_control(true);
+    let port=listener.local_addr().unwrap().port();
     let server = tokio::spawn(bridge.clone().serve(listener));
     let mut child =
         Command::new(std::env::var_os("WINC_MOBILE_TEST").expect("run test-mobile.ps1"))
+            .env("WINC_TEST_PORT", port.to_string())
             .args(["--ignored", "--exact", "net::interoperability::loopback"])
             .stdin(Stdio::piped())
             .spawn()
@@ -122,6 +124,7 @@ async fn mobile_interop() {
                     bridge.process(cmd,&mut s,|action|{
                         match action{
                             Action::Send(text)=>{agent.prompt_blocks(vec![text.into()]).unwrap();sends+=1}
+                            Action::Create|Action::Open(..)|Action::Decide(..)=>panic!("unexpected create"),
                             Action::Cancel=>{agent.cancel().unwrap();stops+=1},
                         }
                         true

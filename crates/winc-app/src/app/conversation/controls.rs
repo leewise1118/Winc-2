@@ -4,7 +4,6 @@ use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget, menu_b
 use std::path::PathBuf;
 #[derive(Clone)]
 pub(crate) enum Choice {
-    Mobile(super::mobile::Item),
     Detail(Detail),
     Profile(String),
     Options(Key),
@@ -214,7 +213,6 @@ impl App {
             return;
         }
         match controls.popup.first().map(|(_, item)| item) {
-            Some(Choice::Mobile(_)) if !controls.menu.is_empty() => {}
             Some(Choice::Setting(key, _)) => controls.open_options(&key.clone()),
             Some(Choice::Profile(_)) => controls.profile_menu(),
             _ => return,
@@ -265,7 +263,7 @@ impl App {
         let anchor = controls.anchor.take();
         let submenu = matches!(
             choice,
-            Choice::Mobile(_) | Choice::History | Choice::Archived | Choice::Options(_)
+            Choice::History | Choice::Archived | Choice::Options(_)
         );
         self.agent_choice(choice);
         if submenu && let Some(rect) = anchor {
@@ -278,7 +276,6 @@ impl App {
         c.controls.menu.clear();
         c.controls.page = 0;
         match item {
-            Choice::Mobile(item) => self.mobile_choice(item),
             Choice::Detail(mode) => {
                 self.agent_sidebar.detail = mode;
                 for c in std::iter::once(&mut self.conversation).chain(&mut self.agent_sessions) {
@@ -391,7 +388,9 @@ impl App {
                     let key = setting.key.clone();
                     let result = match &key {
                         Key::Config(name) => client.set_config_option(sid, name, &mode_id),
-                        Key::Model | Key::Mode => client.set_option(sid, key == Key::Model, &mode_id),
+                        Key::Model | Key::Mode => {
+                            client.set_option(sid, key == Key::Model, &mode_id)
+                        }
                     };
                     match result {
                         Ok(n) => {

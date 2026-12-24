@@ -6,20 +6,30 @@ use winc_bridge::{
 };
 use winc_protocol::{Message, Role, Source, State};
 
-#[derive(Clone)]
-pub(crate) enum Item {
-    Menu,
-    Start(String, std::path::PathBuf, bool),
-    Copy,
-    Decide(String, bool),
-    Revoke(String),
-    Close,
+fn excerpt(value: &str) -> String {
+    let mut chars = value.chars();
+    let mut text: String = chars.by_ref().take(2000).collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    text
 }
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering},
+};
+const WAITING: u8 = 0;
+const ONLINE: u8 = 1;
+const CLOSED: u8 = 2;
+
 pub(super) struct Sharing {
     pub(super) service: Desktop,
     id: String,
-    devices: BTreeMap<String, String>,
-    status: Service,
+    state: Arc<AtomicU8>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    roots: Vec<PathBuf>,
+    launch_panel: bool,
+    panel: Option<(String, std::process::Child)>,
 }
 
 #[test]
@@ -71,6 +81,83 @@ fn panel_draft_and_permission() {
     assert_eq!(c.input.selected_text(), "草稿");
     assert_eq!(c.chips[0].range, Some(1..3));
     assert_eq!(c.extra, ["desktop only"]);
+}
+impl Sharing {
+    fn show_panel(&mut self, cwd: &std::path::Path) -> Option<()> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        if !matches!(self.service.status(), Service::Ready(ref h) if h=="http://127.0.0.1:47881") {
+            return None;
+        }
+        if let Some((id, mut child)) = self.panel.take() {
+            if matches!(child.try_wait(), Ok(None))
+                && child
+                    .stdin
+                    .as_mut()
+                    .is_some_and(|p| writeln!(p, "show").is_ok())
+            {
+                self.panel = Some((id, child));
+                return Some(());
+            }
+            self.service.bridge.revoke(&id);
+        }
+        let root = std::path::PathBuf::from(std::env::var_os("PDE_ROOT")?);
+        let mut cmd = Command::new(root.join("Apps/Node/runtime/windows-x64/node.exe"));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let mut child = cmd
+            .arg(root.join("SourceCode/WincDshBridge/native.mjs"))
+            .arg(cwd)
+            .current_dir(root.join("SourceCode/WincDshBridge"))
+            .env(
+                "WINC_PANEL_V2",
+                if self.service.session.panel.is_some() {
+                    "1"
+                } else {
+                    "0"
+                },
+            )
+            .env_remove("NODE_OPTIONS")
+            .env_remove("NODE_PATH")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let (id, token) = self.service.bridge.local_panel()?;
+        if !child
+            .stdin
+            .as_mut()
+            .is_some_and(|p| writeln!(p, "{token}").is_ok())
+        {
+            self.service.bridge.revoke(&id);
+            return None;
+        }
+        let output = child.stdout.take()?;
+        let state = Arc::new(AtomicU8::new(WAITING));
+        self.state = state.clone();
+        let wake = self.notify.clone();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader};
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                let value = match line.as_str() {
+                    "dsh:online" => ONLINE,
+                    "dsh:waiting" => WAITING,
+                    _ => continue,
+                };
+                if state.swap(value, Ordering::AcqRel) != value {
+                    wake();
+                }
+            }
+            state.store(CLOSED, Ordering::Release);
+            wake();
+        });
+        self.panel = Some((id, child));
+        Some(())
+    }
 }
 impl Conversation {
     pub(super) fn submit_blocks(&mut self, blocks: Vec<String>, text: &str, mobile: bool) -> bool {
@@ -141,6 +228,17 @@ impl Conversation {
         });
     }
     pub(super) fn mobile_permission(&mut self, row: usize, waiting: bool) {
+        if waiting
+            && let Some(p) = self.pending.values().find(|v| v.row == row)
+            && let Some(m) = &mut self.mobile
+        {
+            m.service.session.ask(
+                row,
+                p.command.chars().take(8192).collect(),
+                p.directory.clone(),
+                p.once_index.is_some() && p.command.chars().count() <= 8192,
+            );
+        }
         self.mobile_summary(
             row,
             Role::Permission,
@@ -158,142 +256,313 @@ impl Conversation {
             });
         }
     }
-    fn mobile_menu(&mut self) {
-        let menu = &mut self.controls.menu;
-        menu.clear();
-        self.controls.page = 0;
-        let mut add = |label: String, item| menu.push((label, Choice::Mobile(item)));
-        if let Some(m) = &self.mobile {
-            add("关闭共享并撤销全部设备".into(), Item::Close);
-            if let Service::Ready(host) = m.service.status() {
-                if let Some((id, name)) = m.service.bridge.pending() {
-                    add(format!("确认配对 · {name}"), Item::Decide(id.clone(), true));
-                    add("拒绝配对".into(), Item::Decide(id, false));
-                } else {
-                    add(format!("复制配对信息 · {host}"), Item::Copy);
+    fn panel_catalog(roots: &[PathBuf]) -> winc_protocol::Frame {
+        let mut entries = Vec::new();
+        let mut remaining = 512000usize;
+        for path in roots {
+            let mut view = Conversation::default();
+            view.cwd = path.clone();
+            for r in view
+                .records()
+                .into_iter()
+                .filter(|r| r.get("archived").and_then(Json::as_bool) != Some(true))
+                .take(30)
+            {
+                let Some(id) = r.get("sessionId").and_then(Json::as_str) else {
+                    continue;
+                };
+                let title = r
+                    .get("title")
+                    .and_then(Json::as_str)
+                    .unwrap_or(id)
+                    .chars()
+                    .take(100)
+                    .collect();
+                let mut lines = Vec::new();
+                if let Some(rows) = r.get("messages").and_then(Json::as_array) {
+                    for row in rows.iter().rev().take(50) {
+                        if let Some([u, t]) = row.as_array()
+                            && let (Some(user), Some(text)) = (u.as_bool(), t.as_str())
+                        {
+                            let body = excerpt(text);
+                            if body.len() > remaining {
+                                break;
+                            }
+                            remaining -= body.len();
+                            lines.push((user, body));
+                        }
+                    }
                 }
-                for (id, name) in &m.devices {
-                    add(format!("撤销 · {name}"), Item::Revoke(id.clone()));
-                }
-            } else {
-                add("正在检查 Tailscale Serve…".into(), Item::Menu)
+                lines.reverse();
+                entries.push((id.to_string(), title, path.display().to_string(), lines));
             }
-        } else if let (Some(id), Some(root)) = (&self.session, &self.workspace) {
-            if self.busy || self.failed || self.controls.readonly || &self.cwd != root {
-                self.status = "请在工作区打开空闲的在线会话".into();
-                return;
-            }
-            add(format!("工作区 · {}", root.display()), Item::Menu);
-            add("消息和 Git 历史可能包含敏感信息".into(), Item::Menu);
-            add("请先确认 Tailscale ACL 仅允许可信设备".into(), Item::Menu);
-            add(
-                "开启只读共享".into(),
-                Item::Start(id.clone(), root.clone(), false),
-            );
-            add(
-                "允许发送与停止 · Agent 可执行命令和改文件".into(),
-                Item::Start(id.clone(), root.clone(), true),
-            );
-        } else {
-            self.status = "请先连接工作区的 Agent".into()
         }
+        winc_protocol::Frame::PanelList {
+            roots: roots.iter().map(|p| p.display().to_string()).collect(),
+            entries,
+        }
+    }
+    fn mobile_library(&self) -> Vec<(String, Vec<(bool, String)>)> {
+        self.records()
+            .iter()
+            .filter_map(|r| {
+                if r.get("archived").and_then(Json::as_bool) == Some(true) {
+                    return None;
+                }
+                let title = r.get("title")?.as_str()?.chars().take(60).collect();
+                let mut rows: Vec<_> = r
+                    .get("messages")?
+                    .as_array()?
+                    .iter()
+                    .rev()
+                    .filter_map(|row| {
+                        let a = row.as_array()?;
+                        if a.len() != 2 {
+                            return None;
+                        }
+                        Some((a.first()?.as_bool()?, excerpt(a.get(1)?.as_str()?)))
+                    })
+                    .take(20)
+                    .collect();
+                rows.reverse();
+                Some((title, rows))
+            })
+            .take(20)
+            .collect()
+    }
+    pub(super) fn mobile_connected(&mut self, id: &str) {
+        if let Some(m) = &mut self.mobile
+            && m.id.is_empty()
+            && m.roots.contains(&self.cwd)
+        {
+            m.id = id.into();
+            m.service.session.bind_new(id.into());
+            if m.service.session.panel.is_some() {
+                m.service.session.panel = Some(Self::panel_catalog(&m.roots));
+            }
+            m.service.wake_pending();
+        } else {
+            self.mobile = None;
+        }
+    }
+    pub(crate) fn dsh_online(&self) -> bool {
+        self.mobile
+            .as_ref()
+            .is_some_and(|m| m.state.load(Ordering::Acquire) == ONLINE)
+    }
+    pub(crate) fn dsh_enabled(&self) -> bool {
+        self.mobile
+            .as_ref()
+            .is_some_and(|m| m.state.load(Ordering::Acquire) != CLOSED)
     }
 }
 impl App {
-    pub(super) fn mobile_choice(&mut self, item: Item) {
+    pub(in crate::app) fn open_dsh(&mut self) {
         self.sync_agent_workspace();
+        let mut extra = self.extra_folders();
+        extra.extend(self.git.worktrees.iter().map(|w| w.path.clone()));
         let c = &mut self.conversation;
-        match item {
-            Item::Menu => {}
-            Item::Start(id, root, control) => {
-                if c.mobile.is_some()
-                    || c.session.as_ref() != Some(&id)
-                    || c.workspace.as_ref() != Some(&root)
-                    || root != c.cwd
-                    || c.busy
-                    || c.failed
-                    || c.controls.readonly
-                {
-                    return;
+        if let Some(m) = &mut c.mobile {
+            if !m.launch_panel && m.show_panel(&c.cwd).is_none() {
+                self.flash("无法打开 DSH Go，请检查 PDE 环境");
+            }
+            return;
+        }
+        let (Some(id), Some(root)) = (c.session.clone(), c.workspace.clone()) else {
+            self.flash("请先连接工作区的 Agent");
+            return;
+        };
+        if c.busy || c.failed || c.controls.readonly {
+            self.flash("请在 Agent 会话空闲后开启 DSH Go");
+            return;
+        }
+        if c.cwd != root && !extra.contains(&c.cwd) {
+            self.flash("请先在 Winc 中打开当前工作目录");
+            return;
+        }
+        let Some(proxy) = self.link.proxy.clone() else {
+            return;
+        };
+        let name = root
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = proxy.send_event(UserEvent::Mobile);
+        });
+        let wake = notify.clone();
+        let Some(mut service) = Desktop::start(id.clone(), name, move || wake()) else {
+            c.status = "无法启动共享".into();
+            return;
+        };
+        service.session.allow_control(true);
+        let mut roots = vec![root.clone()];
+        {
+            for path in extra {
+                if roots.len() < 16 && path.is_dir() && !roots.contains(&path) {
+                    roots.push(path)
                 }
-                let Some(proxy) = self.link.proxy.clone() else {
-                    return;
-                };
-                let name = root
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
-                let Some(mut service) = Desktop::start(id.clone(), name, move || {
-                    let _ = proxy.send_event(UserEvent::Mobile);
-                }) else {
-                    c.status = "无法启动共享".into();
-                    return;
-                };
-                service.session.allow_control(control);
-                let shell = self.format.formatter.shell().clone();
-                let program = self.config.git_path.clone();
-                service.bridge.repository(move |_| {
-                    repository::configured(root.clone(), shell.clone(), program.clone())
+            }
+            service.session.panel = Some(Conversation::panel_catalog(&roots));
+        }
+        {
+            service.session.library = Some(c.mobile_library());
+            for (index, (user, body)) in c
+                .messages
+                .iter()
+                .enumerate()
+                .rev()
+                .take(50)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
+                if c.tools.values().any(|t| t.row == index) {
+                    continue;
+                }
+                service.session.upsert(Message {
+                    id: format!("prior-{index}"),
+                    turn: "prior".into(),
+                    source: if *user {
+                        Source::Desktop
+                    } else {
+                        Source::Agent
+                    },
+                    role: if *user { Role::User } else { Role::Assistant },
+                    text: excerpt(body),
                 });
-                c.mobile = Some(Sharing {
-                    service,
-                    id,
-                    devices: Default::default(),
-                    status: Service::Checking,
-                });
-            }
-            Item::Close => {
-                c.mobile = None;
-                c.status = "已关闭手机共享".into();
-                return;
-            }
-            Item::Copy => {
-                if let Some(m) = &c.mobile
-                    && let Service::Ready(host) = m.service.status()
-                    && let Ok(key) = m.service.bridge.issue()
-                {
-                    c.status = "配对信息已复制 · 两分钟有效".into();
-                    self.set_clipboard(format!("{host}#{key}"), false);
-                }
-                return;
-            }
-            Item::Decide(id, allow) => {
-                if let Some(m) = &mut c.mobile
-                    && let Some((pending, name)) = m.service.bridge.pending()
-                    && id == pending
-                {
-                    m.service.bridge.decide(&id, allow);
-                    if allow {
-                        m.devices.insert(id, name);
-                    }
-                }
-            }
-            Item::Revoke(id) => {
-                if let Some(m) = &mut c.mobile {
-                    m.service.bridge.revoke(&id);
-                    m.devices.remove(&id);
-                }
             }
         }
-        c.mobile_menu()
+        let shell = self.format.formatter.shell().clone();
+        let program = self.config.git_path.clone();
+        service.bridge.repository(move |_| {
+            repository::configured(root.clone(), shell.clone(), program.clone())
+        });
+        c.mobile = Some(Sharing {
+            service,
+            id,
+            state: Arc::new(AtomicU8::new(WAITING)),
+            notify,
+            roots,
+            launch_panel: true,
+            panel: None,
+        });
     }
     pub(in crate::app) fn poll_mobile(&mut self) {
         self.sync_agent_workspace();
         let c = &mut self.conversation;
         let Some(mut m) = c.mobile.take() else { return };
-        if c.session.as_ref() != Some(&m.id) || c.workspace.as_ref() != Some(&c.cwd) {
+        if m.state.load(Ordering::Acquire) == CLOSED {
+            c.status = "DSH Go 已关闭".into();
+            self.request_redraw();
+            return;
+        }
+        if m.id.is_empty() && !c.failed {
+            c.mobile = Some(m);
+            return;
+        }
+        if c.session.as_ref() != Some(&m.id) || !m.roots.contains(&c.cwd) {
             return;
         }
         let status = m.service.status();
         if status == Service::Unavailable {
-            c.status = "共享关闭 · 请检查 Tailscale Serve、Funnel 和证书".into();
+            c.status = "DSH Go 启动失败，请检查其他 Winc 窗口是否已开启远程连接".into();
             c.controls.menu.clear();
         } else {
-            let refresh = status != m.status || m.service.bridge.pending().is_some();
-            m.status = status;
+            if m.launch_panel && matches!(status, Service::Ready(_)) {
+                m.launch_panel = false;
+                if m.show_panel(&c.cwd).is_none() {
+                    self.flash("无法启动 DSH Go，请检查 PDE 环境");
+                    return;
+                }
+            }
+
             let mut cancelled = Vec::new();
+            let mut create = false;
+            let mut navigate = None;
+            let mut chosen = None;
             m.service.drain(|action| match action {
+                Action::Decide(row, allow) => {
+                    if chosen.is_some() || c.stopping {
+                        return false;
+                    }
+                    let Some((id, perm)) = c.pending.iter().find(|(_, p)| p.row == row) else {
+                        return false;
+                    };
+                    let index = if allow {
+                        let Some(i) = perm.once_index else {
+                            return false;
+                        };
+                        if perm.command.chars().count() > 8192 {
+                            return false;
+                        }
+                        i
+                    } else {
+                        usize::MAX
+                    };
+                    chosen = Some((id.clone(), index));
+                    true
+                }
+                Action::Open(dir, target) => {
+                    if c.busy
+                        || c.failed
+                        || c.controls.readonly
+                        || c.controls.pending.is_some()
+                        || !c.queue.is_empty()
+                        || !c.pending.is_empty()
+                        || c.steering.is_some()
+                        || c.approval.is_some()
+                    {
+                        return false;
+                    }
+                    let Some(path) = m
+                        .roots
+                        .iter()
+                        .find(|p| p.display().to_string() == dir && p.is_dir())
+                    else {
+                        return false;
+                    };
+                    let mut view = Conversation::default();
+                    view.cwd = path.clone();
+                    let record = if let Some(id) = target {
+                        let Some(r) = view.records().into_iter().find(|r| {
+                            r.get("sessionId").and_then(Json::as_str) == Some(id)
+                                && r.get("archived").and_then(Json::as_bool) != Some(true)
+                        }) else {
+                            return false;
+                        };
+                        if c.cwd == *path && c.matches_record(&r) {
+                            return false;
+                        }
+                        if self.agent_sessions.iter().any(|x| {
+                            x.cwd == *path
+                                && x.matches_record(&r)
+                                && (x.busy
+                                    || x.failed
+                                    || x.session.is_none()
+                                    || !x.pending.is_empty())
+                        }) {
+                            return false;
+                        }
+                        Some(r)
+                    } else {
+                        None
+                    };
+                    navigate = Some((path.clone(), record));
+                    true
+                }
+                Action::Create => {
+                    create = !c.busy
+                        && !c.failed
+                        && !c.controls.readonly
+                        && c.controls.pending.is_none()
+                        && c.queue.is_empty()
+                        && c.pending.is_empty()
+                        && c.steering.is_none()
+                        && c.approval.is_none();
+                    create
+                }
                 Action::Send(text) => c.submit_blocks(vec![text.into()], text, true),
                 Action::Cancel => {
                     cancelled.extend(c.pending.values().map(|p| p.row));
@@ -301,16 +570,60 @@ impl App {
                     c.stopping
                 }
             });
+            if let Some((id, index)) = chosen {
+                c.mobile = Some(m);
+                c.choose(&id, index);
+                self.request_redraw();
+                return;
+            }
+            if let Some((path, record)) = navigate {
+                c.archive();
+                let profiles = c.controls.profiles.clone();
+                m.id.clear();
+                let existing = record.as_ref().and_then(|r| {
+                    self.agent_sessions
+                        .iter()
+                        .position(|x| x.cwd == path && x.matches_record(r))
+                });
+                if let Some(i) = existing {
+                    self.switch_session(i);
+                    let c = &mut self.conversation;
+                    c.mobile = Some(m);
+                    if let Some(id) = c.session.clone() {
+                        c.mobile_connected(&id)
+                    }
+                } else {
+                    self.park_conversation(true);
+                    let c = &mut self.conversation;
+                    c.cwd = path;
+                    c.workspace = self.editor.root().map(ToOwned::to_owned);
+                    c.controls.profiles = profiles;
+                    if let Some(r) = record {
+                        c.browse(&r);
+                        self.restart_agent(false)
+                    } else {
+                        self.start_agent(false)
+                    }
+                    if !self.conversation.failed {
+                        self.conversation.mobile = Some(m);
+                    }
+                }
+                self.request_redraw();
+                return;
+            }
+            if create {
+                c.archive();
+                m.service.session.library = Some(c.mobile_library());
+                m.id.clear();
+                self.new_parallel();
+                if !self.conversation.failed {
+                    self.conversation.mobile = Some(m);
+                }
+                return;
+            }
             c.mobile = Some(m);
             for row in cancelled {
                 c.mobile_permission(row, false);
-            }
-            if refresh
-                && matches!(c.controls.popup.first(), Some((_, Choice::Mobile(Item::Close))))
-            {
-                c.mobile_menu();
-                c.controls.refresh_menu = true;
-                self.refresh_agent_menu();
             }
         }
         self.request_redraw();

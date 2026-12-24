@@ -25,6 +25,7 @@ pub(crate) struct Permission {
     diff: Tool,
     tool_id: Option<String>,
     pub(crate) choices: Vec<(String, String)>,
+    once_index: Option<usize>,
     allow_index: Option<usize>,
 }
 
@@ -322,6 +323,7 @@ impl Conversation {
                         ))
                     })
                     .collect();
+                let once_index=raw_choices.iter().position(|v| v.2.as_deref()==Some("allow_once"));
                 let allow_index = auto_approve_option(&raw_choices);
                 let choices: Vec<_> = raw_choices
                     .into_iter()
@@ -374,6 +376,7 @@ impl Conversation {
                     Permission {
                         row,
                         choices,
+                        once_index,
                         allow_index,
                         command,
                         directory,
@@ -506,13 +509,13 @@ impl Conversation {
                 }
             }
             Event::Connected { session_id } => {
-                self.mobile = None;
                 if self.controls.readonly && self.resume.as_ref() != Some(&session_id) {
                     self.status = winc_i18n::t!("workspace-agent-restore-error").into();
                     self.client = None;
                     self.failed = true;
                     return;
                 }
+                self.mobile_connected(&session_id);
                 self.controls.readonly = false;
                 self.status = match self.resume.take() {
                     Some(old) if old == session_id => winc_i18n::t!("workspace-agent-restored"),
@@ -570,6 +573,7 @@ impl Conversation {
                 self.finish_activity(false);
                 self.finish_thought();
                 self.cancel_permissions();
+                if self.session.is_none() { self.mobile = None; }
                 self.mobile_state(winc_protocol::State::Failed);
                 self.status = message;
                 self.diagnostics = stderr;

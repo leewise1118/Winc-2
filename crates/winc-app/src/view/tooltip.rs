@@ -35,14 +35,8 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
     {
         use crate::app::native_debug::Action as A;
         let label = match action {
-            A::Cmd("start") => Some((
-                t!("cmd-debug-start"),
-                Some(winc_keymap::Action::DebugStart),
-            )),
-            A::Cmd("pause") => Some((
-                t!("cmd-debug-pause"),
-                Some(winc_keymap::Action::DebugPause),
-            )),
+            A::Cmd("start") => Some((t!("cmd-debug-start"), Some(winc_keymap::Action::DebugStart))),
+            A::Cmd("pause") => Some((t!("cmd-debug-pause"), Some(winc_keymap::Action::DebugPause))),
             A::Cmd("next") => Some((
                 t!("cmd-debug-step-over"),
                 Some(winc_keymap::Action::DebugStepOver),
@@ -366,6 +360,16 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             let c = &app.conversation;
             let (rect, label) = match hit {
                 Profile => (profile, t!("workspace-agent-switch")),
+                Phone => (
+                    App::agent_phone(row),
+                    if c.dsh_online() {
+                        "DSH Go · 手机已连接"
+                    } else if c.dsh_enabled() {
+                        "DSH Go · 等待手机连接"
+                    } else {
+                        "DSH Go · 连接手机"
+                    },
+                ),
                 New => (new, t!("workspace-agent-new-session")),
                 Split => (split, t!("cmd-split-agent")),
                 Dock => (

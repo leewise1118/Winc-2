@@ -330,12 +330,6 @@ impl App {
         let menu = &mut self.conversation.controls.menu;
         menu.clear();
         menu.push((t!("workspace-agent-new-session").into(), Choice::New));
-        let label = if self.conversation.mobile.is_some() {
-            "手机共享 · 管理或关闭"
-        } else {
-            "共享到手机"
-        };
-        menu.push((label.into(), Choice::Mobile(super::mobile::Item::Menu)));
         menu.push((t!("workspace-agent-history").into(), Choice::History));
         menu.push((t!("workspace-agent-archived").into(), Choice::ShowArchived));
         for (mode, label) in [
@@ -361,7 +355,7 @@ impl App {
             }
         }
     }
-    fn park_conversation(&mut self, keep_empty: bool) {
+    pub(super) fn park_conversation(&mut self, keep_empty: bool) {
         let c = &mut self.conversation;
         let profile = c.controls.profile.clone();
         let follow = c.controls.follow;

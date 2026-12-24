@@ -498,6 +498,12 @@ fn agent_cursor_tracks_controls_and_background_panes() {
         app.conversation.approval = None;
         app.conversation.session = Some("test".into());
         app.conversation.input.set_text("");
+        let phone = App::agent_phone(row);
+        if phone.w > 0. {
+            let (_, git) = App::agent_navigation(row);
+            assert!(git.right() <= phone.x && phone.right() <= new.x);
+            agent_cursor(&mut app, phone, Pointer);
+        }
         for r in [profile, new, dock, split, follow] {
             agent_cursor(&mut app, r, Pointer);
         }

@@ -105,6 +105,25 @@ impl Bridge {
             a.share.revoke(id)
         }
     }
+    /// Grant only the local process started by the desktop. Never accept a
+    /// device name from the network as evidence of this identity.
+    pub fn local_panel(&self) -> Option<(String, String)> {
+        let mut a = self.access.lock().ok()?;
+        if a.waiting.is_some() {
+            return None;
+        }
+        let key = a.share.issue().ok()?;
+        let id = a.share.request(
+            Pair {
+                key,
+                device: "Winc DSH".into(),
+            },
+            Instant::now(),
+        )?;
+        let credentials = a.share.decide(&id, true)?;
+        a.devices.insert(id.clone(), watch::channel(()).0);
+        Some((id, credentials.token))
+    }
     pub fn issue(&self) -> Result<String, getrandom::Error> {
         let mut a = self.access.lock().unwrap();
         a.waiting = None;
