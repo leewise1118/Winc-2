@@ -248,6 +248,25 @@ impl App {
                     self.run_action(action);
                 }
             }
+            MenuTarget::WorkspaceThread(key,id,_,_) => {
+                if let MenuCommand::ThreadAction(action) = command {
+                    self.link.shared.request(crate::winc::Request::ThreadAction(key,id,action));
+                }
+            }
+            MenuTarget::Workspace(path, key) => {
+                use crate::winc::Request;
+                match (command, path, key) {
+                    (MenuCommand::WorkspaceNewSession, _, Some(key)) => self.new_workspace_session(key),
+                    (MenuCommand::WorkspaceClose, _, Some(key)) => self.link.shared.request(Request::CloseWorkspace(key)),
+                    (MenuCommand::OpenRecentEntry(_), Some(p), _) => self.switch_workspace(&p),
+                    (MenuCommand::RenameRecent, Some(p), _) => self.ask_rename_recent(p),
+                    (MenuCommand::PinRecent(pin), Some(p), _) => self.pin_recent(p, pin),
+                    (MenuCommand::RemoveRecentEntry, Some(p), _) => self.remove_recent(p, true),
+                    (MenuCommand::Reveal, Some(p), _) => self.reveal_in_file_manager(&p),
+                    (MenuCommand::CopyPath, Some(p), _) => self.copy_path(&p, false),
+                    _ => {}
+                }
+            }
             MenuTarget::Recent(path, folder) => match command {
                 MenuCommand::OpenRecentEntry(new_window) => {
                     self.close_picker();

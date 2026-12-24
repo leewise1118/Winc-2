@@ -131,8 +131,16 @@ impl App {
         }
     }
 
-    /// 处理关闭窗口：标题栏左侧的关闭按钮、`⇧⌘W`，以及没有标签时的 `⌘W`；开了关闭前确认
-    /// 时先询问。
+    /// 原生窗口承载多个工作区，关闭主窗口时统一走退出确认和保存流程。
+    pub(in crate::app) fn close_native_window(&mut self) {
+        if self.is_settings_window() {
+            self.close_settings();
+        } else {
+            self.ask_quit();
+        }
+    }
+
+    /// 仅关闭当前工作区，其他工作区继续运行。
     pub(in crate::app) fn request_close_window(&mut self) {
         if self.is_settings_window() {
             self.close_settings();
@@ -542,6 +550,7 @@ impl App {
                 self.open_folder_now(&folder);
             }
             CloseRequest::CloseFolder => {
+                self.save_agent_panel();
                 self.remove_tabs_except(keep);
                 self.close_all_terminal_tabs();
                 self.set_terminal_open(false);

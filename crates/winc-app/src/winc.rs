@@ -8,6 +8,7 @@
 mod plugin_runs;
 mod plugin_watch;
 mod quit;
+mod workspaces;
 mod settings;
 pub use settings::{EditorRequest, LspSettingsAction};
 mod tab_windows;
@@ -41,11 +42,21 @@ use winc_theme::Themes;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WindowKey(u32);
 
+/// A live editor may have unsaved buffers but no folder. A recent folder has no key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorkspaceEntry {
+    pub(crate) sessions: Vec<crate::app::workspace::switcher::SessionRow>,
+    pub(crate) key: Option<WindowKey>,
+    pub(crate) path: Option<PathBuf>,
+}
+
 /// 事件交给谁。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recipient {
     /// 发出它的那个窗口。
     Window(WindowKey),
+    /// Native input follows the visible workspace, even after the original one closes.
+    Host(WindowKey),
     /// 当前窗口：菜单栏、⌘Q、程序坞这些属于整个应用的。
     Active,
 }
@@ -67,6 +78,14 @@ pub struct WindowProxy {
 }
 
 impl WindowProxy {
+    pub(crate) fn host(&self) -> Self {
+        let mut proxy = self.clone();
+        if let Recipient::Window(key) = self.to {
+            proxy.to = Recipient::Host(key);
+        }
+        proxy
+    }
+
     /// 把 `event` 送回事件循环，交给这个代理的收件窗口。
     ///
     /// 事件循环已经结束时原样还回来。
@@ -112,6 +131,11 @@ pub enum SettingsTarget {
 pub enum Request {
     /// 新建一个窗口；带目录时在里面打开它，目录已经开在某个窗口里时切到那个窗口。
     NewWindow(Option<PathBuf>),
+    /// Open a workspace inside the originating native window.
+    Workspace(WindowKey, PathBuf),
+    ThreadAction(WindowKey,u64,crate::app::workspace::switcher::SessionAction),
+    WorkspaceSession(WindowKey, Option<u64>),
+    CloseWorkspace(WindowKey),
     /// 新建一个窗口并在其中打开指定文件。
     NewWindowFile(PathBuf),
     /// 打开或聚焦全局单例的独立「设置」窗口。
@@ -254,6 +278,8 @@ pub struct Shared {
     /// 各窗口共用的保存后命令运行记录。
     pub(crate) plugin_save_runs: RefCell<crate::app::plugins::save_commands::SaveRuns>,
     /// 各窗口打开的目录；每处理完一个事件刷新一次。
+    pub(crate) workspace_prefs: RefCell<crate::app::workspace::switcher::Preferences>,
+    pub(crate) live_workspaces: RefCell<Vec<WorkspaceEntry>>,
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 各窗口加入工作区的附加目录；与 `roots` 一同刷新。
     extra: RefCell<Vec<(WindowKey, PathBuf)>>,
@@ -434,6 +460,9 @@ pub struct Template {
 
 /// 一个窗口和本层为它记下的东西。
 struct Slot {
+    // Stable for the lifetime of the native window. Exactly one member owns its surface.
+    host: WindowKey,
+    parked: bool,
     key: WindowKey,
     app: App,
     /// 上次看到的配置版本（[`App::config_rev`]）：变了就是这个窗口改了设置，发给其他窗口。
@@ -589,6 +618,9 @@ impl Winc {
         {
             app.receive_plugins(Some(Arc::clone(catalog)));
         }
+        if self.windows.is_empty() {
+            self.shared.workspace_prefs.replace(app.read_workspace_preferences());
+        }
         app.link.key = Some(key);
         app.link.shared = Rc::clone(&self.shared);
         self.shared.lsp_policy(&app.state);
@@ -597,6 +629,8 @@ impl Winc {
         self.active.get_or_insert(key);
         let config_rev = app.store.config_rev;
         self.windows.push(Slot {
+            host: key,
+            parked: false,
             key,
             app,
             config_rev,
@@ -624,6 +658,8 @@ impl Winc {
     fn recipient(&mut self, to: Recipient) -> Option<&mut App> {
         let key = match to {
             Recipient::Window(key) => key,
+            Recipient::Host(host) => self.windows.iter()
+                .find(|slot| slot.host == host && !slot.parked)?.key,
             Recipient::Active => self.active_key()?,
         };
         self.by_key(key)
@@ -631,6 +667,10 @@ impl Winc {
 
     /// 把 `key` 设为当前窗口，并记下这次成为当前窗口的序号。
     fn activate(&mut self, key: WindowKey) {
+        if !self.windows.iter().any(|slot| slot.key == key) {
+            return;
+        }
+        self.present_workspace(key);
         self.shared.lsp.borrow_mut().focus(Some(key));
         self.active = Some(key);
         self.activations += 1;
@@ -806,6 +846,15 @@ impl Winc {
     /// 关掉之前目录的现场、未保存内容的备份都已记下，语言服务器的关闭握手由各窗口共用的
     /// [`Shared::lsp`] 完成。
     fn drop_closed(&mut self) {
+        // A closed workspace must not take its native window away from its siblings.
+        while let Some(next) = self.windows.iter()
+            .filter(|s| s.parked && !s.app.window.hidden)
+            .filter(|s| self.windows.iter().any(|owner|
+                owner.host == s.host && !owner.parked && owner.app.window.hidden))
+            .max_by_key(|s| s.active_at).map(|s| s.key)
+        {
+            self.activate(next);
+        }
         // 独立设置窗口关闭后总是直接移除，不留在隐藏槽位里。
         self.windows
             .retain(|slot| !(slot.app.is_settings_window() && slot.app.window.hidden));
@@ -830,6 +879,7 @@ impl Winc {
             .filter(|slot| !slot.app.is_settings_window())
             .count();
         self.shared.count.set(editors);
+        self.refresh_workspace_list();
         let windows =
             || (self.windows.iter()).filter_map(|slot| Some((slot.key, slot.app.system_window()?)));
         let same = {
@@ -918,6 +968,28 @@ impl Winc {
             }
             for request in requests {
                 match request {
+                    Request::ThreadAction(key,id,action) => {
+                        self.activate(key);
+                        if let Some(app) = self.by_key(key) {
+                            app.raise();
+                            app.session_action(id,action);
+                        }
+                    }
+                    Request::WorkspaceSession(key, session) => {
+                        self.activate(key);
+                        if let Some(app) = self.by_key(key) {
+                            app.raise();
+                            app.visit_workspace_session(session);
+                        }
+                    }
+                    Request::CloseWorkspace(key) => {
+                        self.activate(key);
+                        if let Some(app) = self.by_key(key) {
+                            app.raise();
+                            app.close_workspace();
+                        }
+                    }
+                    Request::Workspace(from, folder) => self.open_workspace(from, &folder),
                     Request::NewWindow(folder) => {
                         self.new_window(event_loop, folder, None, true);
                     }
@@ -951,16 +1023,18 @@ impl Winc {
                     Request::PickTabWindow(from, ids) => self.pick_tab_window(from, ids),
                     Request::MoveTabs(from, to, tabs) => self.move_tabs(from, to, tabs),
                     Request::RestoreWindow(folder) => {
-                        self.new_window(event_loop, Some(folder), None, false);
+                        if let Some(first) = self.windows.first().map(|slot| slot.key) {
+                            self.open_workspace(first, &folder);
+                        }
                     }
                     Request::Focus(key, token) => {
+                        self.activate(key);
                         if let Some(app) = self.by_key(key) {
                             if token.is_some() {
                                 app.set_activation(token);
                             }
                             app.raise();
                         }
-                        self.activate(key);
                     }
                     // 已在 `settle` 里处理。
                     Request::Recent(..)
@@ -1248,6 +1322,7 @@ impl Winc {
             .as_ref()
             .and_then(|f| self.shared.window_with(f, None))
         {
+            self.present_workspace(key);
             if let Some(app) = self.by_key(key) {
                 app.set_activation(token);
                 app.raise();
@@ -1287,6 +1362,20 @@ impl Winc {
             return Some(key);
         }
 
+        let key = self.create_editor(template, cascade, fullscreen)?;
+        self.activate(key);
+        let app = self.by_key(key)?;
+        match &folder {
+            Some(folder) => app.open_folder_now(folder),
+            None => app.show_startup_view(),
+        }
+        app.set_activation(token);
+        app.resumed(event_loop);
+        self.refresh_shared();
+        Some(key)
+    }
+
+    fn create_editor(&mut self, template: Template, cascade: bool, fullscreen: bool) -> Option<WindowKey> {
         // 配置用当前窗口的（和配置文件一样，各窗口之间已同步），最近列表重新读。
         let from = self.active_key().and_then(|key| {
             let slot = self.windows.iter().find(|s| s.key == key)?;
@@ -1332,15 +1421,6 @@ impl Winc {
         app.opening.cascade = cascade;
         app.opening.fullscreen = fullscreen;
         self.add(key, app);
-        self.activate(key);
-        let app = self.by_key(key)?;
-        match &folder {
-            Some(folder) => app.open_folder_now(folder),
-            None => app.show_startup_view(),
-        }
-        app.set_activation(token);
-        app.resumed(event_loop);
-        self.refresh_shared();
         Some(key)
     }
 
@@ -1356,7 +1436,9 @@ impl Winc {
 impl ApplicationHandler<Envelope> for Winc {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         for slot in &mut self.windows {
-            slot.app.resumed(event_loop);
+            if !slot.parked {
+                slot.app.resumed(event_loop);
+            }
         }
         self.sync_plugin_watch();
         self.after_event(event_loop);

@@ -365,6 +365,38 @@ impl App {
                 self.add_folder_entries(&mut menu);
                 menu
             }
+            MenuTarget::WorkspaceThread(_,_,archived,running) => {
+                use crate::app::workspace::switcher::SessionAction::*;
+                let item = |a| MenuEntry::Item(MenuCommand::ThreadAction(a),true);
+                let mut entries=vec![item(Rename)];
+                if *running {entries.push(item(Stop));}
+                entries.push(item(if *archived {Restore} else {Archive}));
+                entries.push(item(Delete));
+                entries
+            }
+            MenuTarget::Workspace(path, key) => {
+                use MenuCommand::*;
+                let mut entries = vec![MenuEntry::Item(if key.is_some() { WorkspaceNewSession } else { OpenRecentEntry(false) }, true)];
+                if let Some(path) = path {
+                    entries.push(MenuEntry::Separator);
+                    if self.state.recent.contains(path) {
+                        entries.push(MenuEntry::Item(PinRecent(!self.state.recent_pinned(path)), true));
+                        entries.push(MenuEntry::Item(RenameRecent, true));
+                    }
+                    if crate::app::recent_host(path).is_none() {
+                        entries.push(MenuEntry::Item(Reveal, true));
+                    }
+                    entries.push(MenuEntry::Item(CopyPath, true));
+                    if self.state.recent.contains(path) {
+                        entries.push(MenuEntry::Item(RemoveRecentEntry, true));
+                    }
+                }
+                if key.is_some() {
+                    entries.push(MenuEntry::Separator);
+                    entries.push(MenuEntry::Item(WorkspaceClose, true));
+                }
+                entries
+            }
             MenuTarget::Recent(path, folder) => {
                 use MenuCommand::*;
                 let mut entries = vec![

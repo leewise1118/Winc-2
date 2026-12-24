@@ -10,6 +10,7 @@
 use super::*;
 
 pub(in crate::app) mod agent;
+pub(crate) mod switcher;
 pub(super) mod background_save;
 pub(super) mod compare;
 mod copy_prompt;
@@ -48,6 +49,7 @@ pub(super) mod watch;
 
 /// 侧栏的界面状态：宽度、是否显示、当前视图，以及显示隐藏和切换视图的过渡。
 pub struct Sidebar {
+    pub(crate) switcher: switcher::Panel,
     pub(in crate::app) agent: agent::Location,
     pub(in crate::app) width: f32,
     pub(in crate::app) right_width: f32,
@@ -69,6 +71,7 @@ pub struct Sidebar {
 impl Default for Sidebar {
     fn default() -> Self {
         Self {
+            switcher: Default::default(),
             agent: agent::Location::default(),
             width: DEFAULT_PANEL_WIDTH,
             right_width: DEFAULT_PANEL_WIDTH,

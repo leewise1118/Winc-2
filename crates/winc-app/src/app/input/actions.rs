@@ -208,7 +208,7 @@ impl App {
             SwitchTabBack => self.switch_tab(false),
             CloseFolder => self.close_folder(),
             // 只有一个窗口，关闭窗口就是退出，未保存的内容按退出的流程备份或询问。
-            CloseWindow => self.request_close_window(),
+            CloseWindow => self.close_native_window(),
             CopyPath | CopyRelativePath | CopyActivePath | CopyFileName => {
                 self.copy_path_action(action)
             }
@@ -574,6 +574,23 @@ impl App {
             DockAgent => self.show_agent(),
             SplitAgent => self.split_agent(),
             AgentToEditor => self.agent_to_editor(),
+            ToggleWorkspaces => self.toggle_workspaces(),
+            OpenWorkspace => self.pick_workspace(),
+            PreviousWorkspace | NextWorkspace => self.cycle_workspace(action == NextWorkspace),
+            NewWorkspaceSession => {
+                if let Some(key) = self.link.key {
+                    self.new_workspace_session(key);
+                }
+            }
+            SearchWorkspaceSessions => {
+                self.show_workspaces();
+                self.open_workspace_filter();
+            }
+            ToggleWorkspaceArchive => {
+                self.show_workspaces();
+                self.toggle_workspace_archive();
+            }
+            CloseWorkspace => self.close_workspace(),
             ToggleAgent => self.toggle_agent(),
             AttachAgentContext => self.attach_agent_context(),
             IncreaseFontSize => self.step_font_size(Some(true)),
@@ -888,6 +905,7 @@ impl App {
     /// 命令当前是否可用：属于某个模块的命令只在模块开着时可用。
     pub(in crate::app) fn action_available(&self, action: Action) -> bool {
         match action {
+            Action::CloseWorkspace => return self.editor.workspace.is_some() || self.link.shared.others(),
             Action::DebugStepOver | Action::DebugStepIn | Action::DebugStepOut => {
                 return self.native_debug.phase == crate::app::native_debug::Phase::Paused;
             }
@@ -1187,7 +1205,7 @@ impl App {
         let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
-            SidebarView::Debug => Focus::Editor,
+            SidebarView::Debug | SidebarView::Workspaces => Focus::Editor,
             SidebarView::Agent => Focus::Agent,
             SidebarView::Commit => self.commit_view_focus(),
         };

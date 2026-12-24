@@ -234,6 +234,13 @@ impl App {
             if stroke.is_some_and(|key| self.agent_palette_shortcut(key)) {
                 return;
             }
+            if !cmd && !self.pointer.modifiers.shift_key()
+                && let Key::Named(key) = event.logical_key
+                && !(event.repeat && matches!(key, NamedKey::Enter | NamedKey::Tab))
+                && self.command_suggestion_key(key)
+            {
+                return;
+            }
             if self
                 .session_panel(self.agent_in_editor())
                 .is_some_and(|(_, overlay)| overlay)
@@ -325,6 +332,11 @@ impl App {
             | Focus::PluginInput => {}
             Focus::Tree => self.on_key_tree(&event.logical_key),
             Focus::TreeFilter => self.on_key_tree_filter(event, &base, cmd),
+            Focus::WorkspaceFilter => match &event.logical_key {
+                Key::Named(NamedKey::Escape) => self.escape_workspace_filter(),
+                Key::Named(NamedKey::Enter) => self.open_first_workspace_match(),
+                _ => self.on_key_field(event, &base, cmd),
+            },
             Focus::GlobalQuery
             | Focus::GlobalReplace
             | Focus::GlobalInclude
@@ -440,7 +452,10 @@ impl App {
     // 只放行命令面板的键位，避免编辑器快捷键抢走 Agent 的输入和选区操作。
     pub(in crate::app) fn agent_palette_shortcut(&mut self, stroke: Stroke) -> bool {
         matches!(self.lookup_shortcut(stroke, None), Lookup::Run(actions)
-            if actions.first() == Some(&Action::ShowCommands))
+            if matches!(actions.first(), Some(Action::ShowCommands
+                | Action::ToggleWorkspaces | Action::OpenWorkspace | Action::PreviousWorkspace
+                | Action::NextWorkspace | Action::NewWorkspaceSession | Action::SearchWorkspaceSessions
+                | Action::ToggleWorkspaceArchive | Action::CloseWorkspace)))
             && self.on_shortcut(stroke)
     }
 

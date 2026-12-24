@@ -78,6 +78,8 @@ struct Lookup {
 /// 工作区内的一种服务器命令。共享可执行文件的语言可以使用同一个进程。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ServerKey {
+    /// Editor workspace when different from the language server root.
+    pub(crate) workspace: Option<PathBuf>,
     /// 工作区根目录。
     pub(crate) root: PathBuf,
     /// 已解析的可执行文件路径。
@@ -367,6 +369,19 @@ impl App {
     /// 返回本窗口在 [`Hub`] 中的标识。
     pub(super) fn lsp_owner(&self) -> Owner {
         self.link.key
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn workspace_test_server(&mut self, key: &ServerKey, start: bool) -> Option<u32> {
+        if start {
+            self.config.lsp_enabled = Some(true);
+            self.start_lsp(key.clone(), None);
+        }
+        let hub = self.lsp_hub();
+        let hub = hub.borrow();
+        let server = hub.get(key)?;
+        server.caps.as_ref()?;
+        server.client.as_ref()?.process_id()
     }
 
     /// 启动指定会话。运行中的会话保持原状，语言服务器模块关闭时不启动。

@@ -90,6 +90,7 @@ impl App {
             | Focus::GlobalExclude
             | Focus::CommitMessage
             | Focus::TabRename
+            | Focus::WorkspaceFilter
             | Focus::TreeFilter => true,
             _ => false,
         }

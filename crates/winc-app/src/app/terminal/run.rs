@@ -675,7 +675,7 @@ impl App {
         let key = trust_key(&entry.folder, config);
         let trusted = self.state.command_approved(&key, &config.approval());
         // 没有窗口（测试）时无法询问，也不会有用户的操作触发运行。
-        if trusted || self.window.handle.is_none() {
+        if trusted || self.link.proxy.is_none() {
             self.start_run(entry);
             return;
         }

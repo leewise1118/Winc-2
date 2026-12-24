@@ -423,12 +423,16 @@ pub struct Config {
     pub ui_expand_long_names: Option<bool>,
     #[doc = "Whether the Files view opens on the right."]
     pub ui_files_on_right: Option<bool>,
+    /// Dock the workspace panel on the right.
+    pub ui_workspaces_on_right: Option<bool>,
     #[doc = "Whether the Search view opens on the right."]
     pub ui_search_on_right: Option<bool>,
     #[doc = "Whether the Commit view opens on the right."]
     pub ui_commit_on_right: Option<bool>,
     /// Dock the Agent Panel on the right by default.
     pub ui_agent_on_right: Option<bool>,
+    /// Maximum conversation width in editor tabs, in logical pixels.
+    pub ui_agent_editor_width: Option<u64>,
     /// 「在外部终端中打开」使用的终端程序；未设置时使用系统默认的终端程序。
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。
@@ -1144,6 +1148,10 @@ impl Config {
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。
     pub const UI_SIZE_RANGE: std::ops::RangeInclusive<f32> = 8.0..=24.0;
+    /// Default content width, excluding the two 8 px margins.
+    pub const AGENT_EDITOR_WIDTH: u64 = 840;
+    /// Allowed range for the conversation column in editor tabs.
+    pub const AGENT_EDITOR_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 320.0..=3840.0;
     /// 界面缩放的合法范围（百分比）。
     ///
     /// 下限时 13 点的界面文字约为 9 点，仍可辨认；上限时 4K 屏幕在系统缩放为 100% 的情况下，

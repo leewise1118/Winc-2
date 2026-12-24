@@ -503,6 +503,7 @@ impl SettingsPage {
                         t!("settings-group-features"),
                         vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
                     ),
+                    group(t!("settings-agent-panel"), vec![S::AgentEditorWidth]),
                     group(
                         t!("settings-acp-group"),
                         if listed.acp.is_empty() {
@@ -828,6 +829,7 @@ impl Setting {
             | S::AiReasoningEffort
             | S::AiCommitPrompt
             | S::AiTimeout
+            | S::AgentEditorWidth
             | S::AiVerifyCertificate
             | S::AiHeader(_)
             | S::AddAiHeader => SettingsPage::Ai,

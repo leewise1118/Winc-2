@@ -548,6 +548,7 @@ impl App {
             }
             match view {
                 SidebarView::Files => self.show_files(),
+                SidebarView::Workspaces => self.show_workspaces(),
                 SidebarView::Search => self.show_global_search(false, None),
                 SidebarView::Agent => self.show_agent(),
                 SidebarView::Debug => self.show_debug_sidebar(self.layout.right_sidebar.contains(x, y)),
@@ -697,6 +698,8 @@ impl App {
             .chain(rename)
             .chain(terminal_find)
             .chain(tree_filter)
+            .chain(self.panels.sidebar.switcher.filter.as_ref().map(|f|
+                (Focus::WorkspaceFilter, self.workspace_filter_rect().is_some(), f)))
             .chain(panel)
             .find(|(_, shown, f)| *shown && f.view.area.contains(x, y))
             .map(|(focus, ..)| focus)

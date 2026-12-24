@@ -112,7 +112,7 @@ pub use workspace::picker::{
     PICKER_ICON_X, PICKER_MAX_ROWS, PICKER_PAD, PICKER_ROW, PICKER_TEXT_X, PlacesGhost,
 };
 pub use workspace::recent::RecentChange;
-pub(crate) use workspace::recent::{Parent, Recent, parents, recent_host};
+pub(crate) use workspace::recent::{Parent, Recent, folder_label, parents, recent_host};
 pub use workspace::session::StartAction;
 pub use workspace::tab_drag::{TabDrag, TabSlide};
 pub use workspace::tool_fold::ToolFold;
@@ -592,6 +592,8 @@ pub enum Focus {
     Tree,
     /// 文件树上方的过滤框。
     TreeFilter,
+    /// 工作区内嵌的会话搜索框。
+    WorkspaceFilter,
     /// 查找条的查找输入。
     Search,
     /// 查找条第二行的替换输入。

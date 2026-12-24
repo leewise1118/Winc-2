@@ -136,6 +136,9 @@ impl App {
     /// 每次按键、按下鼠标之后收拾文件树的状态：焦点已离开文字为空的过滤框时关掉它；换了打开的
     /// 目录时按过滤框中的文字重新过滤；焦点已离开文件树时结束可视选择。
     pub(in crate::app) fn settle_tree(&mut self) {
+        if self.focus != Focus::WorkspaceFilter && self.workspace_query().is_empty() {
+            self.close_workspace_filter();
+        }
         let text = self
             .panels
             .tree

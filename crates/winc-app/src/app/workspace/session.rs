@@ -52,6 +52,24 @@ pub enum StartAction {
 }
 
 impl App {
+    pub(in crate::app) fn switch_workspace(&mut self, path: &Path) {
+        let Some((root, _)) = self.folder_target(path) else { return };
+        if self.focus_window_with(&root) || self.editor.root() == Some(root.as_path()) {
+            return;
+        }
+        if !winc_backend::is_remote(path) && !winc_backend::fs::is_dir(&root) {
+            self.forget_missing_recent(path);
+            return;
+        }
+        if let Some(from) = self.link.key {
+            self.link.shared.request(crate::winc::Request::Workspace(from, path.to_owned()));
+        }
+    }
+
+    pub(in crate::app) fn pick_workspace(&mut self) {
+        self.pick(Pick::Workspace);
+    }
+
     /// 打开目录 `path`（「打开」面板、最近列表、拖进窗口）。
     ///
     /// 窗口里已经开着另一个目录时，按 `editor.openFolderInNewWindow` 在新窗口或此窗口打开；
@@ -314,7 +332,7 @@ impl App {
         let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
-            SidebarView::Debug => Focus::Editor,
+            SidebarView::Debug | SidebarView::Workspaces => Focus::Editor,
             SidebarView::Agent => Focus::Agent,
             SidebarView::Commit => self.commit_view_focus(),
         };

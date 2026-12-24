@@ -156,7 +156,7 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(target_os = "macos")]
         {
             crate::macos::keep_title_bar_drags(&window);
-            self.ime.context = crate::macos::hook_text_input(&window, self.link.proxy.clone());
+            self.ime.context = crate::macos::hook_text_input(&window, self.link.proxy.as_ref().map(crate::winc::WindowProxy::host));
             crate::macos::expose_selection(&window);
         }
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
@@ -164,13 +164,13 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(windows)]
         {
             // 系统设置变化时经窗口自己的代理通知应用，没有代理时不通知。
-            let proxy = self.link.proxy.clone();
+            let proxy = self.link.proxy.as_ref().map(crate::winc::WindowProxy::host);
             let theme_changed = Box::new(move |theme| {
                 if let Some(proxy) = &proxy {
                     let _ = proxy.send_event(UserEvent::SystemThemeChanged(theme));
                 }
             });
-            let proxy = self.link.proxy.clone();
+            let proxy = self.link.proxy.as_ref().map(crate::winc::WindowProxy::host);
             let new_file = Box::new(move || {
                 if let Some(proxy) = &proxy {
                     let _ = proxy.send_event(UserEvent::TitleBarNewFile);
@@ -182,7 +182,7 @@ impl ApplicationHandler<UserEvent> for App {
                 theme_changed,
                 new_file,
             );
-            self.input.touch.file_drop = (self.link.proxy.clone())
+            self.input.touch.file_drop = (self.link.proxy.as_ref().map(crate::winc::WindowProxy::host))
                 .and_then(|proxy| crate::windows::FileDrop::attach(&window, proxy));
             // 同时把窗口的圆角偏好设为圆角：标题栏由应用绘制时，系统默认不一定绘制圆角。
             self.window.corners_supported = crate::windows::request_round_corners(&window);
@@ -261,7 +261,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.update_ime_area();
         #[cfg(target_os = "macos")]
         {
-            let proxy = self.link.proxy.clone();
+            let proxy = self.link.proxy.as_ref().map(crate::winc::WindowProxy::host);
             self.link.traffic_lights = crate::macos::TrafficLights::new(
                 &window,
                 // 这三个按钮在卡片顶部的顶栏里垂直居中：顶栏上方有 `ISLAND_MARGIN` 的留白，
@@ -286,29 +286,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.install_system_hooks();
         // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、
         // 辅助栏、侧栏。
-        self.refresh_exclude();
-        self.watch_folder();
-        self.watch_extra_folders();
-        self.load_run_configs_for_window();
-        self.restore_terminal_for_window();
-        self.restore_aux_for_window();
-        self.restore_sidebar_for_window();
-        self.restore_agent_panel();
-
-        // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
-        // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
-        if self.config.format_on_save == Some(true) && !self.frame.bench.silent() {
-            self.format.formatter.prepare(|| {});
-        }
-
-        if self.editor.active.is_none()
-            && self.editor.workspace.is_some()
-            && self.panels.sidebar.visible
-        {
-            self.set_focus(Focus::Tree);
-        }
-
-        self.announce_readonly();
+        self.start_workspace_services();
 
         if !missing.is_empty() {
             let fonts = missing.join(winc_i18n::t!("workspace-list-separator"));
@@ -375,6 +353,99 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 impl App {
+    /// Transfer only native resources. The event proxy, editor and services stay with
+    /// their workspace so an in-flight reply cannot land in a different project.
+    pub(crate) fn transfer_surface(&mut self, next: &mut App, fresh: bool, siblings: bool) {
+        use std::mem::swap;
+        let keep_workspaces = self.sidebar_view_shown(winc_layout::SidebarView::Workspaces);
+        let closed = self.window.hidden;
+        let focused = self.window.focused;
+        let mouse = self.pointer.mouse;
+        let modifiers = self.pointer.modifiers;
+        if !closed {
+            self.focus_changed(false);
+        }
+        self.cursor_left();
+        self.frame.next_frame = None;
+        swap(&mut self.window, &mut next.window);
+        // 输入法开关和候选框位置属于原生窗口，不能沿用目标工程上次绘制的缓存。
+        next.ime.allowed = None;
+        next.ime.last_area = None;
+        self.window.hidden = closed;
+        self.window.focused = false;
+        self.window.occluded = true;
+        next.window.hidden = false;
+        next.window.has_siblings = siblings;
+        swap(&mut self.frame.renderer, &mut next.frame.renderer);
+        swap(&mut self.frame.frame_interval, &mut next.frame.frame_interval);
+        #[cfg(any(windows, target_os = "macos"))]
+        swap(&mut self.frame.display_link, &mut next.frame.display_link);
+        #[cfg(windows)]
+        {
+            swap(&mut self.input.touch.window_input, &mut next.input.touch.window_input);
+            swap(&mut self.input.touch.file_drop, &mut next.input.touch.file_drop);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            swap(&mut self.link.traffic_lights, &mut next.link.traffic_lights);
+            swap(&mut self.ime.context, &mut next.ime.context);
+        }
+        next.pointer.mouse = mouse;
+        next.modifiers_changed(modifiers);
+        next.palette = self.palette.clone();
+        next.sync_zoom();
+        if let Some(renderer) = next.frame.renderer.as_mut() {
+            renderer.invalidate();
+        }
+        if fresh {
+            next.sync_debug_mcp();
+            next.start_workspace_services();
+        }
+        if keep_workspaces {
+            next.panels.sidebar.switcher.archived = self.panels.sidebar.switcher.archived;
+            next.panels.sidebar.switcher.filter.clone_from(&self.panels.sidebar.switcher.filter);
+            next.show_workspaces();
+            next.panels.sidebar.switcher.offset = self.panels.sidebar.switcher.offset;
+        }
+        let title = next.window_title().unwrap_or_else(|| winc_layout::PRODUCT_NAME.to_owned());
+        next.set_window_title(&title);
+        next.relayout();
+        next.clamp_scroll();
+        next.focus_changed(focused);
+        next.finish_input_event();
+        next.request_redraw();
+        if next.window.handle.is_some() {
+            next.redraw();
+        }
+    }
+
+    fn start_workspace_services(&mut self) {
+        self.refresh_exclude();
+        self.watch_folder();
+        self.watch_extra_folders();
+        self.load_run_configs_for_window();
+        self.restore_terminal_for_window();
+        self.restore_aux_for_window();
+        self.restore_sidebar_for_window();
+        self.restore_agent_panel();
+
+        // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
+        // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
+        if self.config.format_on_save == Some(true) && !self.frame.bench.silent() {
+            self.format.formatter.prepare(|| {});
+        }
+
+        if self.editor.active.is_none()
+            && self.editor.workspace.is_some()
+            && self.panels.sidebar.visible
+        {
+            self.set_focus(Focus::Tree);
+        }
+
+        self.announce_readonly();
+
+    }
+
     /// 事件处理完后更新焦点及输入法上下文，供下一次按键查询。
     fn finish_input_event(&mut self) {
         self.settle_focus();
@@ -405,13 +476,15 @@ impl App {
             self.rescale_window(*scale_factor, inner_size_writer.clone());
         }
         match event {
-            WindowEvent::CloseRequested => self.request_close_window(),
+            WindowEvent::CloseRequested => self.close_native_window(),
             WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::Moved(_) => {
                 // 窗口移动后，此前的按下不再参与顶栏双击的判定。触摸拖动窗口时系统接管输入，
                 // 抬手事件可能不再送达，因此在此结束触摸。
                 self.pointer.title_click = None;
-                self.cancel_touch();
+                self.panels.sidebar.switcher.press = None;
+            self.panels.sidebar.switcher.dragging = false;
+            self.cancel_touch();
                 self.window_frame_changed();
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
@@ -1218,6 +1291,7 @@ impl App {
         earliest(&mut wake, self.window_resize_tick(now));
 
         earliest(&mut wake, self.backup_tick(now));
+        earliest(&mut wake, self.checkpoint_agent_panel(now));
 
         earliest(&mut wake, self.tab_drag_tick(now));
 

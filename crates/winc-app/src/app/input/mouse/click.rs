@@ -419,6 +419,17 @@ impl App {
             if self.right_click_table_header(x, y) {
                 return;
             }
+            if matches!(self.target_at(x, y), Target::Workspace) {
+                if let Some(row) = self.workspace_at(x, y) {
+                    use crate::app::input::context_menu::MenuTarget;
+                    let target = if let (Some(key), Some(i)) = (row.entry.key, row.session) {
+                        let s = &row.entry.sessions[i];
+                        MenuTarget::WorkspaceThread(key,s.id,s.archived,s.status.running())
+                    } else {MenuTarget::Workspace(row.entry.path.clone(), row.entry.key)};
+                    self.open_context_menu(target, (x,y));
+                }
+                return;
+            }
             self.context_click(x, y);
             return;
         }
@@ -563,6 +574,7 @@ impl App {
                 self.set_focus(focus);
                 self.click_field(x, y);
             }
+            Target::Workspace => self.press_workspace(x, y),
             Target::TreeFilter => {
                 self.set_focus(Focus::TreeFilter);
                 self.click_field(x, y);

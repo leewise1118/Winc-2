@@ -72,6 +72,35 @@ Open **Settings › Plugins › Browse** to get the official Winc plugin list. W
 
 For manual installation, choose **Add Plugin** and select a Git URL, a folder or a ZIP archive. A repository keeps its plugins in `plugins/<directory>/plugin.json`. You can select the repository, its `plugins/` folder or an individual plugin folder. GitHub source ZIPs are also supported. When a source contains several plugins, choose which ones to install. Plugins installed from a Git URL check for updates on the repository’s default branch. Folder and ZIP installations are updated by installing a new copy.
 
+### Switching projects in one window
+
+Select the four-square icon at the top of the sidebar to open **Workspaces**. Shift-click the icon to move the panel to the opposite side and keep the file tree visible.
+
+Search for “workspace” in **Keyboard Shortcuts** to customize these keys or assign shortcuts for session search, the archive view and closing the current workspace.
+
+| Action | Windows / Linux | macOS |
+| --- | --- | --- |
+| Toggle panel | Ctrl+Alt+W | Ctrl+Cmd+W |
+| Add project | Ctrl+Alt+O | Ctrl+Cmd+O |
+| Previous / next workspace | Ctrl+Alt+PageUp / PageDown | Ctrl+Cmd+PageUp / PageDown |
+| New session in current workspace | Ctrl+Alt+N | Ctrl+Cmd+N |
+
+Use **+** in the header to open a folder. Select a project to switch to it. Other projects keep their editors, terminals, Agent sessions and language servers in the background. If a project is already open in a separate window, Winc focuses that window.
+
+- Drag project names to reorder them. Scroll for more projects. Use the triangle beside a project to collapse or expand its sessions.
+- Use **+** beside a project to start a parallel Agent session. Select a session title to jump to it. Saved sessions appear under their project.
+- Click **Find** to filter session titles across open projects as you type in the workspace panel. Enter opens the first match. Esc clears the query and closes the search bar when empty. Use **Past** to toggle archived sessions.
+- Right-click a session to rename, archive, restore or delete its local record. Type DELETE to confirm local deletion. Remote records are unaffected.
+- Sessions within each project are sorted by most recent execution. Selecting a session preserves the order.
+- The **Running** badge appears beside each active session and its project. A number inside the badge counts concurrent sessions. A dot on the Workspaces icon indicates ongoing work. **!** means approval needed, **×** means failed and **●** indicates a new reply. Numbers outside the badge count unread sessions.
+- Workspaces lists open projects. Click **×** on a project row or right-click and choose **Close Workspace** to close just that project. Its files and recent entry remain available. The title bar **×** exits Winc.
+
+Under **Settings → AI → Agent Panel**, adjust **Maximum conversation width in editor** in steps of 20 logical pixels. The default is 840. For an exact width from 320 to 3840, set `"agentEditorWidth": 950` in the `ui` object of your configuration file. Narrow panes shrink to fit. The sidebar keeps its own width.
+
+Type `/` at the start of the Agent input to see commands and skills advertised by the current adapter. With Codex, use `$` to show only skills. For example, `/draw` and `$draw` both match `$drawio`. Click a suggestion or use the arrow keys and press Tab or Enter to insert it before writing your request.
+
+Winc periodically saves text drafts locally. After an unexpected exit, you can recover the last saved drafts. Drafts exclude pasted images and running processes. Winc does not automatically resend interrupted requests.
+
 ## Platforms
 
 | Platform | Requirements | Package |

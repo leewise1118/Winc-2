@@ -133,6 +133,8 @@ pub enum SidebarView {
     /// 文件树。
     #[default]
     Files,
+    /// Projects and their live Agent sessions.
+    Workspaces,
     /// 全局搜索面板。
     Search,
     /// Git 的提交视图：改动列表、提交信息。
@@ -147,6 +149,7 @@ impl SidebarView {
         match self {
             SidebarView::Debug => with_key(t!("cmd-group-debug"), Some(Action::DebugPanel)),
             SidebarView::Agent => with_key("Agent", Some(Action::ToggleAgent)),
+            SidebarView::Workspaces => with_key(t!("workspace-switcher"), Some(Action::ToggleWorkspaces)),
             SidebarView::Files => with_key(t!("workspace-sidebar-files"), Some(Action::ShowFiles)),
             SidebarView::Search => {
                 with_key(t!("workspace-sidebar-search"), Some(Action::FindInFiles))
@@ -159,7 +162,7 @@ impl SidebarView {
 }
 
 /// 总是有的两个侧栏视图。
-pub const BASE_VIEWS: [SidebarView; 2] = [SidebarView::Files, SidebarView::Search];
+pub const BASE_VIEWS: [SidebarView; 3] = [SidebarView::Files, SidebarView::Search, SidebarView::Workspaces];
 
 /// 返回窗口左端窗口按钮右侧第一个按钮的左边缘：侧栏收起时是侧栏开关，展开时是侧栏顶部的「文件」
 /// 切换。

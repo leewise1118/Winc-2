@@ -52,6 +52,7 @@ pub(crate) enum Choice {
 pub(crate) struct Controls {
     pub(crate) menu: Vec<(String, Choice)>,
     pub(crate) page: usize,
+    pub(crate) selected_command: Option<usize>,
     // 菜单显示期间可能收到新的 ACP 配置；编号只解释为弹出时的选项。
     pub(in crate::app) popup: Vec<(String, Choice)>,
     anchor: Option<Rect>,
@@ -80,7 +81,13 @@ impl Controls {
                     .and_then(Json::as_array)
                     .unwrap_or_default()
                     .iter()
-                    .filter_map(|v| Some(format!("/{}", v.get("name")?.as_str()?)))
+                    .filter_map(|v| {
+                        let name = v.get("name")?.as_str()?.trim_start_matches('/');
+                        if name.is_empty() || name.contains(char::is_whitespace) {
+                            return None;
+                        }
+                        Some(if name.starts_with('$') { name.to_owned() } else { format!("/{name}") })
+                    })
                     .collect()
             }
             Some("config_option_update") => self.config_update(u),
@@ -488,11 +495,50 @@ impl App {
         self.request_redraw();
     }
 
+    pub(in crate::app) fn command_suggestion_key(&mut self, key: winit::keyboard::NamedKey) -> bool {
+        use winit::keyboard::NamedKey::{ArrowDown, ArrowUp, Enter, Tab};
+        if !matches!(key, ArrowDown | ArrowUp | Enter | Tab)
+            || !self.conversation.input.text().starts_with(['/', '$'])
+            || !self.ime.field_preedit.is_empty()
+        {
+            return false;
+        }
+        self.agent_suggestions();
+        let log = self.agent_parts(self.agent_in_editor()).0;
+        let visible = (((log.h - 18.) / 32.) as usize).min(9);
+        let c = &mut self.conversation;
+        let menu = &mut c.controls;
+        if visible == 0 || log.w < 40. || menu.menu.is_empty()
+            || menu.query != c.input.text() || !menu.query.starts_with(['/', '$']) {
+            return false;
+        }
+        let count = menu.menu.len();
+        if matches!(key, ArrowDown | ArrowUp) {
+            let i = match (key, menu.selected_command) {
+                (ArrowDown, Some(i)) => (i + 1) % count,
+                (ArrowUp, Some(i)) => (i + count - 1) % count,
+                (ArrowDown, None) => menu.page.min(count - 1),
+                _ => count - 1,
+            };
+            menu.selected_command = Some(i);
+            menu.page = menu.page.min(i).max((i + 1).saturating_sub(visible));
+            return true;
+        }
+        let i = menu.selected_command.unwrap_or(menu.page);
+        let Some((_, Choice::Command(cmd))) = menu.menu.get(i) else {return false};
+        if key == Enter && menu.selected_command.is_none() && cmd == &menu.query {
+            return false;
+        }
+        let choice = Choice::Command(cmd.clone());
+        self.agent_choice(choice);
+        true
+    }
+
     pub(crate) fn agent_suggestions(&mut self) {
         let c = &mut self.conversation;
         let input = c.input.text();
         let tail = input.split_whitespace().last().unwrap_or("");
-        let query = if input.starts_with('/') && !input.contains(char::is_whitespace) {
+        let query = if input.starts_with(['/', '$']) && !input.contains(char::is_whitespace) {
             input
         } else if tail.starts_with('@') && !input.ends_with(char::is_whitespace) {
             tail
@@ -504,18 +550,30 @@ impl App {
         }
         c.controls.query = query.to_owned();
         c.controls.page = 0;
+        c.controls.selected_command = None;
         c.controls.menu.clear();
-        if query.starts_with('/') {
-            for cmd in ["/new", "/clear", "/history"]
-                .into_iter()
-                .chain(c.controls.commands.iter().map(String::as_str))
-            {
-                if cmd.starts_with(query) && !c.controls.menu.iter().any(|v| v.0 == cmd) {
-                    c.controls
-                        .menu
-                        .push((cmd.into(), Choice::Command(cmd.into())));
+        if query.starts_with(['/', '$']) {
+            // Codex ACP publishes skills as $name. Keep that spelling in the prompt.
+            let prefix = query.strip_prefix('/').unwrap_or(query);
+            let skills_only = prefix.starts_with('$');
+            let filter = prefix.trim_start_matches('$').to_lowercase();
+            let mut seen = std::collections::HashSet::new();
+            for cmd in ["/new", "/clear", "/history"].into_iter()
+                .chain(c.controls.commands.iter().map(String::as_str)) {
+                let skill = cmd.starts_with('$');
+                if (skills_only && !skill) || !cmd[1..].to_lowercase().starts_with(&filter)
+                    || !seen.insert(cmd) {
+                    continue;
                 }
+                let label = if skill { format!("/{}  ·  Skill", &cmd[1..]) } else { cmd.into() };
+                c.controls.menu.push((label, Choice::Command(cmd.into())));
             }
+            c.controls.menu.sort_by_key(|(_, choice)| match choice {
+                Choice::Command(s) if s[1..].eq_ignore_ascii_case(&filter) => 0,
+                Choice::Command(s) if matches!(s.as_str(), "/new" | "/clear" | "/history") => 1,
+                Choice::Command(s) if s.starts_with('$') => 2,
+                _ => 3,
+            });
         } else if let Some(mention) = query.strip_prefix('@') {
             for kind in [
                 "@symbol",

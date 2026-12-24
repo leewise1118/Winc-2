@@ -11,6 +11,7 @@ mod panel_state;
 mod references;
 mod review;
 mod sessions;
+mod workspace_sessions;
 pub(crate) mod tray;
 pub(crate) use controls::Choice;
 pub(crate) use sessions::SessionSidebar;
@@ -66,6 +67,10 @@ use activity::Tool;
 #[derive(Default)]
 pub(crate) struct Conversation {
     mobile: Option<mobile::Sharing>,
+    custom_title: Option<String>,
+    deleted: bool,
+    sidebar_id: std::sync::OnceLock<u64>,
+    pub(crate) unread: bool,
     pub(crate) input: TextField,
     pub(crate) draft_preview: crate::view::embedded::Draft,
     pub(crate) chips: Vec<Chip>,
@@ -83,6 +88,8 @@ pub(crate) struct Conversation {
     pub(crate) status: String,
     pub(crate) busy: bool,
     pub(crate) turn_clock: Option<std::time::Instant>,
+    compaction: Option<(String, std::time::Instant)>,
+    compaction_notice: Option<(NoticeKind, &'static str)>,
     pub(crate) approval: Option<(std::path::PathBuf, winc_config::AgentProfile)>,
     client: Option<AsyncClient>,
     pub(crate) session: Option<String>,
@@ -268,9 +275,36 @@ impl Conversation {
             && !self.waiting_permission()
             && self.approval.is_none()
     }
+    pub(crate) fn compaction_clock(&self) -> Option<std::time::Instant> {
+        self.compaction.as_ref().filter(|_| self.show_pulse()).map(|(_, at)| *at)
+    }
+
+    fn update_compaction(&mut self, update: &Json) {
+        let Some(id) = update.get("compactionId").and_then(Json::as_str) else { return };
+        let status = update.get("status").and_then(Json::as_str);
+        let current = self.compaction.as_ref().is_some_and(|(key, _)| key == id);
+        if status == Some("in_progress") {
+            if self.busy && !self.stopping && !current {
+                self.compaction = Some((id.to_owned(), std::time::Instant::now()));
+            }
+            return;
+        }
+        if !current { return; }
+        self.compaction_notice = Some(match status {
+            Some("completed") => (NoticeKind::Info, winc_i18n::t!("workspace-agent-compacted")),
+            Some("failed") => (NoticeKind::Warning, winc_i18n::t!("workspace-agent-compact-failed")),
+            Some("cancelled") => (NoticeKind::Info, winc_i18n::t!("workspace-agent-compact-cancelled")),
+            _ => return,
+        });
+        self.compaction = None;
+    }
+
     pub(crate) fn progress_text(&self) -> &str {
         if self.waiting_permission() {
             return winc_i18n::t!("workspace-agent-waiting");
+        }
+        if self.compaction_clock().is_some() {
+            return winc_i18n::t!("workspace-agent-compacting");
         }
         if self.show_pulse() && self.thought.is_some() {
             return winc_i18n::t!("workspace-agent-thinking");
@@ -397,6 +431,12 @@ impl Conversation {
                 let Some(u) = params.get("update") else {
                     return;
                 };
+                if u.get("sessionUpdate").and_then(Json::as_str) == Some("compaction_update") {
+                    if self.session.is_some() && params.get("sessionId").and_then(Json::as_str) == self.session.as_deref() {
+                        self.update_compaction(u);
+                    }
+                    return;
+                }
                 self.controls.update(u);
                 // session/load replays the same tool and reasoning events already
                 // represented by the local transcript.
@@ -556,6 +596,7 @@ impl Conversation {
                 session_id,
                 stop_reason,
             } if self.session.as_ref() == Some(&session_id) => {
+                self.compaction = None;
                 self.busy = false;
                 self.finish_activity(stop_reason == "end_turn");
                 self.cancel_permissions();
@@ -570,6 +611,7 @@ impl Conversation {
                 self.archive();
             }
             Event::Error { message, stderr } => {
+                self.compaction = None;
                 self.finish_activity(false);
                 self.finish_thought();
                 self.cancel_permissions();
@@ -582,6 +624,7 @@ impl Conversation {
             }
             Event::Disconnected { stderr } => {
                 self.mobile = None;
+                self.compaction = None;
                 self.finish_activity(false);
                 self.finish_thought();
                 self.cancel_permissions();
@@ -843,6 +886,7 @@ impl App {
             c.failed = false;
             c.expanded = false;
             c.busy = false;
+            c.compaction = None;
             c.streaming = false;
             c.thought = None;
             c.controls.pending = None;
@@ -1018,6 +1062,12 @@ impl App {
                     continue;
                 }
                 self.conversation.receive(event);
+                if let Some((kind, note)) = self.conversation.compaction_notice.take() {
+                    self.notify(kind, format!("{} · {note}", self.conversation.session_title()));
+                }
+                if was_busy && !self.conversation.busy {
+                    self.conversation.unread = !(active && self.window.focused && self.agent_focused());
+                }
                 let c = &self.conversation;
                 if !near_limit && c.near_limit() {
                     self.notify(
@@ -1182,12 +1232,7 @@ impl App {
     }
     pub(crate) fn agent_parts(&self, editor: bool) -> (Rect, Rect, Rect) {
         let (row, _, _) = self.agent_header(editor);
-        let area = if editor {
-            self.layout.editor
-        } else {
-            self.sidebar_view_rect(winc_layout::SidebarView::Agent)
-        };
-        let mut area = area;
+        let mut area = self.agent_area(editor);
         if let Some((side, false)) = self.session_panel(editor) {
             area.x += side.w;
             area.w -= side.w;
@@ -1362,11 +1407,42 @@ fn agent_thought_folds_without_hiding_the_answer() {
 }
 
 #[test]
+fn agent_compaction_tracks_live_session_and_resets_on_turn_end() {
+    let mut c = Conversation::default();
+    c.session = Some("main".into());
+    c.status = "generating".into();
+    let update = |c: &mut Conversation, sid: &str, id: &str, status: &str| {
+        c.incoming(&format!(
+            r#"{{"method":"session/update","params":{{"sessionId":"{sid}","update":{{"sessionUpdate":"compaction_update","compactionId":"{id}","status":"{status}"}}}}}}"#
+        ));
+    };
+    update(&mut c, "main", "old", "completed");
+    assert!(c.compaction_notice.is_none());
+    c.busy = true;
+    update(&mut c, "other", "a", "in_progress");
+    assert!(c.compaction_clock().is_none());
+    for status in ["completed", "failed", "cancelled"] {
+        update(&mut c, "main", "a", "in_progress");
+        let at = c.compaction_clock().unwrap();
+        update(&mut c, "main", "a", "in_progress");
+        update(&mut c, "main", "old", "completed");
+        assert_eq!(c.compaction_clock(), Some(at));
+        assert_eq!(c.progress_text(), winc_i18n::t!("workspace-agent-compacting"));
+        update(&mut c, "main", "a", status);
+        assert!(c.compaction_notice.take().is_some());
+        assert_eq!(c.progress_text(), "generating");
+    }
+    update(&mut c, "main", "b", "in_progress");
+    c.receive(Event::TurnFinished { session_id: "main".into(), stop_reason: "end_turn".into() });
+    assert!(c.compaction.is_none());
+}
+
+#[test]
 fn agent_updates_replace_commands_and_merge_tool_progress() {
     let mut c = Conversation::default();
     for update in [
         r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"old"}]}"#,
-        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"new"}]}"#,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"new"},{"name":"$drawio"}]}"#,
         r#"{"sessionUpdate":"agent_thought_chunk","content":{"text":"progress"}}"#,
         r#"{"sessionUpdate":"tool_call","toolCallId":"thought-0","title":"build"}"#,
         r#"{"sessionUpdate":"tool_call_update","toolCallId":"thought-0","status":"failed"}"#,
@@ -1376,7 +1452,7 @@ fn agent_updates_replace_commands_and_merge_tool_progress() {
             r#"{{"method":"session/update","params":{{"update":{update}}}}}"#
         ));
     }
-    assert_eq!(c.controls.commands, ["/new"]);
+    assert_eq!(c.controls.commands, ["/new", "$drawio"]);
     assert_eq!(c.controls.plan.len(), 1);
     assert_eq!(c.messages.len(), 2);
     assert!(

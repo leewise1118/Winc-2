@@ -347,6 +347,14 @@ pub enum Action {
     DockAgent,
     SplitAgent,
     AgentToEditor,
+    ToggleWorkspaces,
+    OpenWorkspace,
+    PreviousWorkspace,
+    NextWorkspace,
+    NewWorkspaceSession,
+    SearchWorkspaceSessions,
+    ToggleWorkspaceArchive,
+    CloseWorkspace,
     ToggleAgent,
     AttachAgentContext,
     ShowOutline,
@@ -670,6 +678,7 @@ impl Action {
     /// 返回没有预设快捷键时，自定义绑定的生效范围。
     pub fn unbound_scope(self) -> super::When {
         match self {
+            Self::SearchWorkspaceSessions | Self::ToggleWorkspaceArchive | Self::CloseWorkspace => super::When::Everywhere,
             Self::CopyAsPrompt | Self::FindInFolder => super::When::Tree,
             Self::DiffCopyToLeft
             | Self::DiffCopyToRight

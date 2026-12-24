@@ -96,6 +96,18 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>, right: bool) {
             (color, VIEW_ICON, clip)
         };
         match view {
+            SidebarView::Workspaces => {
+                let (x, y) = center(rect);
+                for dx in [-7., 1.] {
+                    for dy in [-7., 1.] {
+                        let tile = Rect::new(x + dx * scale, y + dy * scale, 6. * scale, 6. * scale);
+                        frame.rect_clipped(tile, 1.5 * scale, color, clip);
+                        if dx != dy {
+                            frame.rect_clipped(tile.inset(scale, scale), scale, base, clip);
+                        }
+                    }
+                }
+            }
             SidebarView::Files => icons::files(frame, center(rect), scale, color, clip),
             SidebarView::Search => icons::search(frame, center(rect), scale, color, clip),
             SidebarView::Debug => icons::framed(
@@ -106,7 +118,8 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>, right: bool) {
         }
         let debugging = view == SidebarView::Debug
             && app.native_debug.phase != crate::app::native_debug::Phase::Idle;
-        if debugging || (view == SidebarView::Commit && share >= 1.0 && app.commit_count_text().is_some()) {
+        if debugging || (view == SidebarView::Workspaces && app.workspace_running())
+            || (view == SidebarView::Commit && share >= 1.0 && app.commit_count_text().is_some()) {
             draw_change_dot(frame, p, rect, base, clip);
         }
     }
@@ -1317,10 +1330,36 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             Some((hit.tab, label))
         }
         Hover::TabList => Some((app.tabs.list?, t!("workspace-tip-all-tabs").to_owned())),
+        Hover::Workspace(button, index) => {
+            use crate::app::workspace::switcher::WorkspaceButton::*;
+            let (x,y) = app.mouse();
+            let (current, slot, rect) = app.workspace_button_at(x,y)?;
+            if (button,index) != (current,slot) {return None;}
+            let row = || app.hits.workspace_rows.get(index).map(|(_,r)| &r.entry);
+            let local = || row().is_some_and(|entry| entry.key == app.link.key);
+            let (label, action) = match button {
+                Open => (t!("cmd-open-workspace"), Some(Action::OpenWorkspace)),
+                Search if app.panels.sidebar.switcher.filter.is_some() => (t!("ws-close-search"), None),
+                Search => (t!("ws-search"), Some(Action::SearchWorkspaceSessions)),
+                Archive => (if app.panels.sidebar.switcher.archived {
+                    t!("ws-tip-active")
+                } else {t!("ws-tip-archive")}, Some(Action::ToggleWorkspaceArchive)),
+                New => (t!("workspace-agent-new-session"), local().then_some(Action::NewWorkspaceSession)),
+                Close => (t!("workspace-switcher-close"), local().then_some(Action::CloseWorkspace)),
+                Fold => (if app.link.shared.workspace_prefs.borrow().collapsed(row()?) {
+                    t!("ws-tip-expand")
+                } else {t!("ws-tip-collapse")}, None),
+            };
+            Some((rect, with_key(label,action)))
+        }
         Hover::ViewTab(view) => {
             let rect = app.sidebar_tabs().into_iter()
                 .find(|(r, v)| *v == view && r.contains(app.mouse().0, app.mouse().1))?.0;
             let label = match (view, app.commit_count_text()) {
+                (SidebarView::Workspaces, _) => {
+                    let label = format!("{}\n{}", t!("workspace-switcher"), t!("ws-tip-move"));
+                    with_key(&label, Some(Action::ToggleWorkspaces))
+                }
                 (SidebarView::Commit, Some(count)) => {
                     let name = t!("workspace-tip-commit-changes", count = count);
                     with_key(&name, Some(Action::ShowCommit))

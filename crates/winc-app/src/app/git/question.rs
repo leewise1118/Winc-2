@@ -126,6 +126,19 @@ impl QuestionView {
     }
 
     /// 返回给一组目录起名的对话框内容：一个输入框。
+    pub(super) fn thread(action: crate::app::workspace::switcher::SessionAction) -> Self {
+        use crate::app::workspace::switcher::SessionAction::*;
+        let mut q=Self::rename_group();
+        q.title=action.label().to_owned();
+        q.inputs[0].label=t!("ws-title");
+        q.inputs[0].placeholder=match action {
+            Delete=>t!("ws-confirm"),_=>t!("ws-title")
+        };
+        if action==Delete {q.inputs[0].label=t!("ws-confirm");}
+        q.confirm=t!("ws-ok");
+        q
+    }
+
     pub(super) fn rename_group() -> Self {
         Self {
             title: t!("workspace-group-rename-title").to_owned(),

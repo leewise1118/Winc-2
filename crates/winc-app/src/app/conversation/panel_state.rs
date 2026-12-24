@@ -36,6 +36,37 @@ impl App {
         )
     }
 
+    // Checkpoint drafts independently of provider history. Never replay pending commands.
+    pub(in crate::app) fn checkpoint_agent_panel(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        if self.link.proxy.is_none() || self.restoring_tabs() || self.editor.root().is_none()
+            || self.conversation.workspace.as_deref() != self.editor.root() {
+            return None;
+        }
+        if let Some(at) = self.panels.sidebar.switcher.checkpoint_due && now < at {
+            return Some(at);
+        }
+        let next = now + std::time::Duration::from_secs(5);
+        self.panels.sidebar.switcher.checkpoint_due = Some(next);
+        let path = self.agent_panel_path()?;
+        self.checkpoint_to(&path);
+        Some(next)
+    }
+
+    pub(in crate::app) fn checkpoint_to(&mut self, path: &std::path::Path) {
+        let state = self.agent_panel_state().compact();
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        path.hash(&mut hash);
+        state.hash(&mut hash);
+        let fingerprint = hash.finish();
+        if self.panels.sidebar.switcher.checkpoint != Some(fingerprint) {
+            match winc_config::files::write_private(path, state) {
+                Ok(()) => self.panels.sidebar.switcher.checkpoint = Some(fingerprint),
+                Err(e) => eprintln!("Winc Agent draft: {e}"),
+            }
+        }
+    }
+
     pub(in crate::app) fn save_agent_panel(&self) {
         let Some(path) = self.agent_panel_path() else {
             return;
@@ -45,6 +76,9 @@ impl App {
             return;
         }
         c.archive();
+        for parked in &self.agent_sessions {
+            parked.archive();
+        }
         c.controls.persist_prefs();
         let state = self.agent_panel_state();
         if let Err(e) = winc_config::files::write_private(&path, state.compact()) {
@@ -99,13 +133,28 @@ impl App {
             "width".into(),
             Json::Number(if right { side.right_width } else { side.width } as f64),
         );
-        map.insert("list".into(), Json::Bool(self.agent_sidebar.open));
-        map.insert("archived".into(), Json::Bool(self.agent_sidebar.archived));
-        map.insert("draft".into(), Json::String(c.input.text().into()));
-        map.insert("follow".into(), Json::Bool(c.controls.follow));
-        if let Some(width) = self.agent_sidebar.width {
-            map.insert("listWidth".into(), Json::Number(width as f64));
+        if let Some(title) = &c.custom_title {
+            map.insert("customTitle".into(), Json::String(title.clone()));
         }
+        map.insert("draft".into(), Json::String(c.input.text().into()));
+        map.insert("unread".into(), Json::Bool(c.unread));
+        let parallel = self.agent_sessions.iter().map(|other| {
+            let mut saved = BTreeMap::new();
+            if let Some(title) = &other.custom_title {
+                saved.insert("customTitle".into(), Json::String(title.clone()));
+            }
+            saved.insert("draft".into(), Json::String(other.input.text().to_owned()));
+            saved.insert("unread".into(), Json::Bool(other.unread));
+            if let Some(profile) = &other.controls.profile {
+                saved.insert("profile".into(), Json::String(profile.clone()));
+            }
+            if let Some(id) = other.session.as_ref().or(other.resume.as_ref()) {
+                saved.insert("sessionId".into(), Json::String(id.clone()));
+            }
+            Json::Object(saved)
+        }).collect();
+        map.insert("parallel".into(), Json::Array(parallel));
+        map.insert("follow".into(), Json::Bool(c.controls.follow));
         if let Some(y) = c.transcript.scroll {
             map.insert("scroll".into(), Json::Number(y as f64));
         }
@@ -160,12 +209,40 @@ impl App {
                 c.resume = None;
             }
         }
+        if let Some(title) = string("customTitle") { c.custom_title = Some(title.into()); }
         c.controls.follow = flag("follow");
         c.input.set_text(string("draft").unwrap_or_default());
         c.input.set_caret(c.input.text().len(), false);
         c.transcript.scroll = number(state, "scroll").map(|v| v.max(0.));
+        c.unread = flag("unread");
+        if let Some(items) = state.get("parallel").and_then(Json::as_array) {
+            let records = if items.is_empty() { Vec::new() } else { c.records() };
+            for item in items {
+                let mut other = Conversation::default();
+                other.workspace = c.workspace.clone();
+                other.cwd = c.cwd.clone();
+                other.input = TextField::multiline();
+                other.controls.profile = item.get("profile").and_then(Json::as_str).map(str::to_owned);
+                other.resume = item.get("sessionId").and_then(Json::as_str).map(str::to_owned);
+                if other.resume.is_some() {
+                    if let Some(record) = records.iter().find(|r| other.matches_record(r)) {
+                        other.browse(record);
+                        other.started = false;
+                    } else {
+                        other.resume = None;
+                    }
+                }
+                if let Some(title) = item.get("customTitle").and_then(Json::as_str) { other.custom_title = Some(title.into()); }
+                let draft = item.get("draft").and_then(Json::as_str).unwrap_or_default();
+                other.input.set_text(draft);
+                other.input.set_caret(draft.len(), false);
+                other.unread = item.get("unread").and_then(Json::as_bool).unwrap_or(false);
+                if !draft.is_empty() || other.resume.is_some() {
+                    self.agent_sessions.push(other);
+                }
+            }
+        }
         self.conversation = c;
-        self.agent_sidebar.width = number(state, "listWidth");
         let right = flag("right");
         self.config.ui_agent_on_right = Some(right);
         if let Some(width) = number(state, "width") {
@@ -237,7 +314,8 @@ impl App {
             _ => {}
         }
         if flag("list") {
-            self.show_sessions(flag("archived"));
+            self.panels.sidebar.switcher.archived = flag("archived");
+            self.show_workspaces();
         }
         self.relayout();
     }

@@ -125,6 +125,10 @@ impl App {
                     .unwrap_or(Config::LSP_INITIALIZE_TIMEOUT) as f32,
                 Config::LSP_INITIALIZE_TIMEOUT_RANGE,
             ),
+            Setting::AgentEditorWidth => (
+                self.config.ui_agent_editor_width.unwrap_or(Config::AGENT_EDITOR_WIDTH) as f32,
+                Config::AGENT_EDITOR_WIDTH_RANGE,
+            ),
             Setting::AiTimeout => (
                 self.config.ai_timeout.unwrap_or(Config::AI_TIMEOUT) as f32,
                 Config::AI_TIMEOUT_RANGE,
@@ -237,6 +241,15 @@ impl App {
                     Config::LSP_INITIALIZE_TIMEOUT_RANGE,
                     up,
                 ));
+            }
+            Setting::AgentEditorWidth => {
+                let width = step_u64(
+                    self.config.ui_agent_editor_width.unwrap_or(Config::AGENT_EDITOR_WIDTH),
+                    20,
+                    Config::AGENT_EDITOR_WIDTH_RANGE,
+                    up,
+                );
+                self.config.ui_agent_editor_width = (width != Config::AGENT_EDITOR_WIDTH).then_some(width);
             }
             Setting::AiTimeout => {
                 self.config.ai_timeout = Some(step_u64(

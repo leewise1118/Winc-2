@@ -237,9 +237,21 @@ const UI: &[Field] = &[
     bool_field!("animations", ui_animations),
     bool_field!("expandLongNames", ui_expand_long_names),
     bool_field!("filesOnRight", ui_files_on_right),
+    bool_field!("workspacesOnRight", ui_workspaces_on_right),
     bool_field!("searchOnRight", ui_search_on_right),
     bool_field!("commitOnRight", ui_commit_on_right),
     bool_field!("agentOnRight", ui_agent_on_right),
+    Field {
+        key: "agentEditorWidth",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.ui_agent_editor_width = read_number(
+                value, name, Config::AGENT_EDITOR_WIDTH_RANGE,
+                t!("settings-agent-editor-width"), problems,
+            ).map(|width| width.round() as u64);
+        },
+        write: |config| config.ui_agent_editor_width.map(|width| number(width as f32)),
+    },
     Field {
         key: "size",
         hint: Hint::Number,

@@ -183,6 +183,9 @@ pub enum MenuCommand {
     RenameRecent,
     /// 置顶（`true`）或取消置顶右键点击的最近目录。
     PinRecent(bool),
+    ThreadAction(crate::app::workspace::switcher::SessionAction),
+    WorkspaceNewSession,
+    WorkspaceClose,
     /// 打开右键点击的最近条目。
     OpenRecentEntry(bool),
     /// 移除右键点击的最近条目。

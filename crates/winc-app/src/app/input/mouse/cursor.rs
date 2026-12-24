@@ -298,7 +298,7 @@ impl App {
             }
         } else if matches!(
             self.pointer.hover,
-            Hover::Log(
+            Hover::Workspace(..) | Hover::Log(
                 crate::app::git::log::LogTarget::Line(..)
                     | crate::app::git::log::LogTarget::RefBadge(..)
                     | crate::app::git::log::LogTarget::RefsMore(_)

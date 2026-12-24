@@ -124,6 +124,11 @@ pub(super) enum Reuse {
 }
 
 impl ServerKey {
+    pub(super) fn same_workspace(&self, other: &Self) -> bool {
+        self.workspace.as_ref().unwrap_or(&self.root)
+            == other.workspace.as_ref().unwrap_or(&other.root)
+    }
+
     pub(super) fn same_command(&self, other: &Self) -> bool {
         self.same_invocation(other) && self.user_options == other.user_options
     }
@@ -465,6 +470,7 @@ mod tests {
 
     fn server(root: &str) -> ServerKey {
         ServerKey {
+            workspace: None,
             root: root.into(),
             program: "server".into(),
             args: Vec::new(),
@@ -475,6 +481,18 @@ mod tests {
             plugin_env: false,
             project: None,
         }
+    }
+
+    #[test]
+    fn workspace_switch_separates_language_server_keys() {
+        let mut a = server("repo");
+        let mut b = a.clone();
+        a.workspace = Some("repo/a".into());
+        b.workspace = Some("repo/b".into());
+        assert_ne!(a, b);
+        assert!(!a.same_workspace(&b));
+        assert!(!a.same_workspace(&server("repo")));
+        assert!(a.same_workspace(&server("repo/a")));
     }
 
     fn probe() -> Probe {

@@ -47,6 +47,8 @@ pub enum MenuTarget {
     Project,
     /// 最近目录或文件的一行。
     Recent(PathBuf, bool),
+    WorkspaceThread(crate::winc::WindowKey, u64, bool, bool),
+    Workspace(Option<PathBuf>, Option<crate::winc::WindowKey>),
     /// 设置的格式化页中格式化工具（修复工具）一组下面的「添加语言…」。
     AddLanguage(Task),
     /// 设置的格式化页中的「排除的语言」。

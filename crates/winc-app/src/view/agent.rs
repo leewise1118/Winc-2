@@ -130,37 +130,43 @@ pub(super) fn draw_agent(app: &mut App, frame: &mut Frame<'_>, editor: bool) {
 fn header(app: &App, frame: &mut Frame<'_>, row: Rect, dock: Rect, split: Rect, editor: bool) {
     let p = &app.palette;
     let mouse = app.mouse();
-    let (profile, new) = App::agent_header_actions(row);
+    let (profile, new) = app.agent_header_actions(row);
     let (sessions, git) = App::agent_navigation(row);
-    draw_button(
-        frame,
-        p,
-        sessions,
-        row,
-        sessions.contains(mouse.0, mouse.1),
-        app.agent_sidebar.open,
-    );
-    icons::sidebar(
-        frame,
-        center(sessions),
-        app.agent_sidebar.open,
-        p.text_muted,
-        sessions,
-    );
-    let bg_badge = if app.agent_sessions.iter().any(|c| c.waiting_permission()) {
-        Some(p.warning)
-    } else if app.agent_sessions.iter().any(|c| c.show_pulse()) {
-        Some(p.accent)
-    } else {
-        None
-    };
-    if let Some(color) = bg_badge {
-        frame.rect_clipped(
-            Rect::new(sessions.right() - 8., sessions.y + 4., 6., 6.),
-            3.,
-            color,
+    if app.link.key.is_none() {
+        draw_button(
+            frame,
+            p,
+            sessions,
+            row,
+            sessions.contains(mouse.0, mouse.1),
+            app.agent_sidebar.open,
+        );
+        icons::sidebar(
+            frame,
+            center(sessions),
+            app.agent_sidebar.open,
+            p.text_muted,
             sessions,
         );
+        let bg_badge = if app
+            .agent_sessions
+            .iter()
+            .any(|c| c.waiting_permission())
+        {
+            Some(p.warning)
+        } else if app.agent_sessions.iter().any(|c| c.show_pulse()) {
+            Some(p.accent)
+        } else {
+            None
+        };
+        if let Some(color) = bg_badge {
+            frame.rect_clipped(
+                Rect::new(sessions.right() - 8., sessions.y + 4., 6., 6.),
+                3.,
+                color,
+                sessions,
+            );
+        }
     }
     draw_button(frame, p, git, row, git.contains(mouse.0, mouse.1), false);
     icons::compare(frame, center(git), p.text_muted, git);
@@ -357,8 +363,9 @@ fn composer(
     );
     let mut status = App::agent_status_rect(input, send);
     let mut elapsed = String::new();
+    let compact = c.compaction_clock();
     if c.show_pulse() {
-        let seconds = c.turn_clock.map_or(0., |at| at.elapsed().as_secs_f32());
+        let seconds = compact.or(c.turn_clock).map_or(0., |at| at.elapsed().as_secs_f32());
         let animated = app.animations_on();
         icons::agent_pulse(
             frame,
@@ -398,13 +405,19 @@ fn composer(
         ready,
         ready && send.contains(mouse.0, mouse.1),
     );
+    let progress = if compact.is_some() {
+        let text = if status.w < 148. { t!("workspace-agent-compacting-short") } else { c.progress_text() };
+        format!("{text}{elapsed}")
+    } else {
+        format!("{}{}{}", c.usage_label(), c.progress_text(), elapsed)
+    };
     label(
         frame,
         app,
         app.fonts.ui - 1.,
         (status.x, status),
-        &format!("{}{}{}", c.usage_label(), c.progress_text(), elapsed),
-        if c.failed { p.error } else { p.text_muted },
+        &progress,
+        if c.failed { p.error } else if compact.is_some() { p.accent } else { p.text_muted },
         status,
     );
 }
@@ -424,7 +437,8 @@ fn suggestions(app: &App, frame: &mut Frame<'_>, log: Rect) {
         if r.y + 32. > inner.y + inner.h + 0.1 {
             break;
         }
-        draw_button(frame, p, r, inner, r.contains(mouse.0, mouse.1), false);
+        let selected = menu.selected_command == Some(menu.page + i);
+        draw_button(frame, p, r, inner, selected || r.contains(mouse.0, mouse.1), false);
         let text = ellipsize(frame, title, app.fonts.ui, (r.w - 20.).max(0.));
         ui_text(frame, app, r.x + 10., r, &text, p.text, inner);
     }
