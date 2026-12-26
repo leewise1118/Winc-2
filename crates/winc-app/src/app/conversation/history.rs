@@ -127,6 +127,18 @@ impl Conversation {
             v.get("sessionId").and_then(Json::as_str) != Some(id)
                 || v.get("profile").and_then(Json::as_str) != Some(profile)
         });
+        let Some(record) = self.history_record() else { return };
+        records.insert(0, record);
+        records.sort_by_key(|r| std::cmp::Reverse(activity_time(r)));
+        records.truncate(50);
+        if winc_config::files::write_private(&path, Json::Array(records).compact()).is_ok() {
+            REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn history_record(&self) -> Option<Json> {
+        let id = self.session.as_ref().or(self.resume.as_ref())?;
+        let profile = self.controls.profile.as_ref()?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -179,8 +191,7 @@ impl Conversation {
                 Json::Array(fields)
             })
             .collect();
-        records.insert(
-            0,
+        Some(
             Json::Object(BTreeMap::from([
                 ("sessionId".into(), Json::String(id.clone())),
                 ("profile".into(), Json::String(profile.clone())),
@@ -193,13 +204,13 @@ impl Conversation {
                     Json::Number(self.activity_time as f64),
                 ),
                 ("messages".into(), Json::Array(messages)),
+                ("turns".into(), knowledge::turns_json(&self.turns)),
+                // A panel/session save can occur mid-answer. A background
+                // import must not reserve its stable source key until completion.
+                ("knowledgeThrough".into(), Json::Number((self.archived_prefix.len()
+                    + if self.busy { self.turn_start } else { self.messages.len() }) as f64)),
             ])),
-        );
-        records.sort_by_key(|r| std::cmp::Reverse(activity_time(r)));
-        records.truncate(50);
-        if winc_config::files::write_private(&path, Json::Array(records).compact()).is_ok() {
-            REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
+        )
     }
     pub(super) fn history(&mut self) {
         self.history_filter("", false);
@@ -247,6 +258,7 @@ impl Conversation {
         self.controls.profiles = profiles;
         self.input = TextField::multiline();
         self.activity_time = activity_time(r);
+        self.turns = knowledge::turns(r);
         self.custom_title = r.get("customTitle").and_then(Json::as_str).map(str::to_owned);
         self.controls.readonly = true;
         self.archived = r.get("archived").and_then(Json::as_bool).unwrap_or(false);

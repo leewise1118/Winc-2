@@ -8,9 +8,12 @@ pub(crate) struct Prompt {
     pub(crate) images: Vec<(String, Vec<u8>)>,
     pub(super) chips: Vec<Chip>,
     pub(super) extra: Vec<String>,
+    pub(super) authorization: Option<knowledge::Authorization>,
 }
 impl Conversation {
     fn display_prompt(&mut self, prompt: &Prompt) {
+        let references = prompt.authorization.as_ref().map(|v| v.references()).unwrap_or_default();
+        self.mark_knowledge_turn(references);
         self.active_reply = None;
         let mut body = prompt.blocks[0].clone();
         let mut images = prompt.images.iter();
@@ -52,7 +55,15 @@ impl Conversation {
             return;
         };
         let Some(client) = &self.client else { return };
-        match client.steer(p.blocks.clone(), p.images.clone()) {
+        let blocks = match p.authorized_blocks(&self.cwd) {
+            Ok(blocks) => blocks,
+            Err(error) => {
+                self.steer_failed = Some(id);
+                self.status = error;
+                return;
+            }
+        };
+        match client.steer(blocks, p.images.clone()) {
             Ok(request) => self.steering = Some((request, id)),
             Err(e) => {
                 self.steer_failed = Some(id);
@@ -114,7 +125,15 @@ impl Conversation {
         let Some(prompt) = self.queue.front() else {
             return;
         };
-        match client.prompt_with_images(prompt.blocks.clone(), prompt.images.clone()) {
+        let blocks = match prompt.authorized_blocks(&self.cwd) {
+            Ok(blocks) => blocks,
+            Err(error) => {
+                self.steer_failed = Some(prompt.id);
+                self.status = error;
+                return;
+            }
+        };
+        match client.prompt_with_images(blocks, prompt.images.clone()) {
             Ok(_) => {
                 let prompt = self.queue.pop_front().unwrap();
                 self.activity_time = super::history::now_micros();
@@ -194,6 +213,7 @@ impl Conversation {
             && edit
         {
             self.input.set_text(&p.blocks[0]);
+            self.draft_sources = p.authorization.map(|a| a.draft_sources).unwrap_or_default();
             self.chips = p.chips;
             self.extra = p.extra;
         }
@@ -226,12 +246,23 @@ impl Conversation {
 }
 impl App {
     pub(super) fn edit_prompt(&mut self, index: usize) {
-        let c = &mut self.conversation;
+        let c = &self.conversation;
         if c.draft() {
             self.flash(t!("workspace-agent-empty-draft"));
             return;
         }
+        let refs = c.turns.get(&(c.archived_prefix.len() + index))
+            .map_or(&[][..], |turn| turn.references.as_slice());
+        let versions = match self.knowledge_draft_versions(refs) {
+            Ok(versions) => versions,
+            Err(error) => {
+                self.flash(error);
+                return;
+            }
+        };
+        let c = &mut self.conversation;
         if let Some((true, body)) = c.messages.get(index) {
+            c.draft_sources = versions;
             c.input.set_text(body);
             c.input.set_caret(body.len(), false)
         }
@@ -247,7 +278,7 @@ impl App {
         }
     }
 
-    fn saved_session(&self, i: usize) -> Option<&Json> {
+    pub(super) fn saved_session(&self, i: usize) -> Option<&Json> {
         let offset = if self.agent_sidebar.archived {
             0
         } else {
@@ -300,6 +331,10 @@ impl App {
         }
         if live.is_none_or(|c| !c.messages.is_empty()) {
             items.push((t!("workspace-agent-export").into(), Choice::Export(i)));
+            use crate::app::workspace::switcher::SessionAction::*;
+            for action in [Summarize, ContinueSummary, SelectForMerge] {
+                items.push((action.label().into(), Choice::KnowledgeSession(i, action)));
+            }
         }
         let Some(c) = live else { return };
         if c.session.is_some() && !c.controls.readonly {

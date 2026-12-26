@@ -5,6 +5,7 @@ pub(crate) use display::Detail;
 pub(crate) mod config;
 pub(crate) mod controls;
 mod history;
+pub(crate) mod knowledge;
 mod mobile;
 mod pictures;
 mod navigation;
@@ -104,6 +105,10 @@ pub(crate) struct Conversation {
     started: bool,
     workspace: Option<std::path::PathBuf>,
     archived_prefix: Vec<(bool, String)>,
+    // Absolute transcript rows include the prefix hidden by /clear.
+    turns: BTreeMap<usize, knowledge::Turn>,
+    draft_sources: Vec<(winc_knowledge::Id, u64)>,
+    thread_sources: BTreeMap<String, Vec<winc_knowledge::Id>>,
     pub(crate) tray: tray::Tray,
     pending: BTreeMap<String, Permission>,
     open_groups: std::collections::BTreeSet<usize>,
@@ -151,6 +156,7 @@ pub(crate) struct Transcript {
     pub(crate) last_frame: Option<std::time::Instant>,
     pub(crate) delta_at: Option<std::time::Instant>,
     pub(crate) scroll: Option<f32>,
+    pub(crate) seek_message: Option<usize>,
     pub(crate) max: f32,
     pub(crate) top: f32,
     pub(crate) hits: Vec<(Rect, usize, usize)>,
@@ -710,6 +716,16 @@ impl App {
         let Some(doc) = self.editor.active() else {
             return;
         };
+        if doc.title.as_deref().is_some_and(|title| title.starts_with(knowledge::SOURCE_TITLE)) {
+            self.flash("请在工作日志中核对来源后从摘要继续");
+            return;
+        }
+        if let Some(path) = doc.path.as_deref()
+            && let Err(error) = self.check_knowledge_path(path)
+        {
+            self.flash(error);
+            return;
+        }
         let range = doc.selection.from()..doc.selection.to();
         let selected = !range.is_empty();
         let lines = doc.text().rope().and_then(|rope| {
@@ -750,6 +766,7 @@ impl App {
         self.request_redraw();
     }
     fn agent_text(&self, path: &std::path::Path) -> Result<String, String> {
+        self.check_knowledge_path(path)?;
         if let Some(doc) = self
             .editor
             .documents
@@ -767,6 +784,7 @@ impl App {
     fn agent_context(&self) -> Result<Vec<String>, String> {
         let mut blocks = vec![self.conversation.input.text().to_owned()];
         for chip in &self.conversation.chips {
+            self.check_knowledge_path(&chip.path)?;
             if references::mime(&chip.path).is_some() {
                 continue;
             }
@@ -798,6 +816,10 @@ impl App {
             blocks.push(format!("{}:{start}-{end}\n{body}", chip.path.display()));
         }
         for kind in &self.conversation.extra {
+            if knowledge::reference_id(kind).is_some() {
+                // Resolve at actual dispatch, including queued and steered turns.
+                continue;
+            }
             let mut output = String::new();
             if let Some(value) = self.conversation.refs.get(kind) {
                 output.clone_from(value)
@@ -1082,6 +1104,7 @@ impl App {
                     self.notify(kind, format!("{} · {note}", self.conversation.session_title()));
                 }
                 if was_busy && !self.conversation.busy {
+                    self.capture_knowledge_turn();
                     self.conversation.unread = !(active && self.window.focused && self.agent_focused());
                 }
                 let c = &self.conversation;
@@ -1170,6 +1193,14 @@ impl App {
                 return;
             }
         };
+        let authorization = match self.knowledge_authorization() {
+            Ok(value) => value,
+            Err(error) => {
+                self.flash(&error);
+                self.conversation.status = error;
+                return;
+            }
+        };
         let c = &mut self.conversation;
         if c.failed || c.session.is_none() || !c.has_prompt() {
             return;
@@ -1187,7 +1218,9 @@ impl App {
             images,
             chips: std::mem::take(&mut c.chips),
             extra: std::mem::take(&mut c.extra),
+            authorization,
         });
+        c.draft_sources.clear();
         c.comments.clear();
         let queued = c.next_prompt;
         c.next_prompt += 1;
@@ -1309,6 +1342,7 @@ fn agent_steering_ack_keeps_the_original_turn_and_queue_order() {
             images: vec![],
             chips: vec![],
             extra: vec![],
+            authorization: None,
         });
     }
     c.steering = Some((42, 1));

@@ -13,6 +13,8 @@ pub(crate) enum Choice {
     File(PathBuf),
     Reference(String),
     Snapshot(String, String),
+    ReferencedSession(String, String, Vec<winc_knowledge::Id>),
+    KnowledgeSession(usize, crate::app::workspace::switcher::SessionAction),
     Comments,
     Comment(usize),
     EditComment(usize),
@@ -249,7 +251,7 @@ impl App {
             let next = match choice {
                 Choice::Detail(_) => 6,
                 Choice::Profile(_) | Choice::GitAction(_) | Choice::Worktree(_) => 1,
-                Choice::CopyText(_) | Choice::Export(_) => 3,
+                Choice::CopyText(_) | Choice::Export(_) | Choice::KnowledgeSession(..) => 3,
                 Choice::Usage(_)
                 | Choice::Compact
                 | Choice::Follow
@@ -372,6 +374,14 @@ impl App {
                     self.set_clipboard(body, false);
                 }
             }
+            Choice::KnowledgeSession(i, action) => {
+                let source = if let Some(c) = self.live_session(i) {
+                    c.knowledge_record()
+                } else {
+                    self.saved_session(i).cloned().map(|r| (self.conversation.cwd.clone(), r))
+                };
+                self.knowledge_session_action(source, action);
+            }
             Choice::Profile(name) => {
                 if c.controls.profile.as_ref() != Some(&name) {
                     if c.busy || !c.queue.is_empty() || c.draft() {
@@ -478,6 +488,13 @@ impl App {
                 c.remove_mention();
             }
             Choice::Snapshot(name, body) => {
+                c.thread_sources.remove(&name);
+                c.refs.insert(name.clone(), body);
+                c.extra.push(name);
+                c.remove_mention()
+            }
+            Choice::ReferencedSession(name, body, sources) => {
+                c.thread_sources.insert(name.clone(), sources);
                 c.refs.insert(name.clone(), body);
                 c.extra.push(name);
                 c.remove_mention()

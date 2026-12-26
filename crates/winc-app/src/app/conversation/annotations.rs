@@ -217,6 +217,7 @@ impl App {
         }
         text.push_str("Please address these review comments. Check the current file before editing. Quoted lines are snapshot context.");
         for note in &c.comments {
+            self.check_knowledge_path(&note.path)?;
             if note.owner != c.row_id() {
                 return Err(t!("review-owner").into());
             }

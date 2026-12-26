@@ -11,6 +11,9 @@ pub(crate) enum SessionAction {
     Archive,
     Restore,
     Stop,
+    Summarize,
+    ContinueSummary,
+    SelectForMerge,
 }
 impl SessionAction {
     pub(crate) fn label(self) -> &'static str {
@@ -22,6 +25,9 @@ impl SessionAction {
             Archive => t!("ws-archive"),
             Restore => t!("ws-restore"),
             Stop => t!("ws-stop"),
+            Summarize => t!("ws-summarize"),
+            ContinueSummary => t!("ws-continue-summary"),
+            SelectForMerge => t!("ws-select-merge"),
         }
     }
 }
@@ -518,6 +524,13 @@ impl App {
             }
         }
         self.panels.sidebar.switcher.press = Some((row, x, y));
+    }
+
+    /// 失焦或丢失松开事件时放弃这次操作，避免后续鼠标移动仍被当成工作区排序。
+    pub(in crate::app) fn cancel_workspace_drag(&mut self) {
+        let panel = &mut self.panels.sidebar.switcher;
+        panel.press = None;
+        panel.dragging = false;
     }
 
     pub(in crate::app) fn release_workspace(&mut self) -> bool {

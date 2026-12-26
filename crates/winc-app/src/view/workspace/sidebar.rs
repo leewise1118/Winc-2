@@ -72,6 +72,18 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
             }
         }
     }
+    if let Some(area) = app.active_sidebar_splitter()
+        && area.h > ISLAND_MARGIN * 2.0
+    {
+        let line = Rect::new(
+            area.x + area.w / 2.0 - 1.0,
+            area.y + ISLAND_MARGIN,
+            2.0,
+            area.h - ISLAND_MARGIN * 2.0,
+        );
+        let alpha = if app.dragging() { 0.9 } else { 0.6 };
+        frame.rect_clipped(line, 1.0, app.palette.accent.alpha(alpha), area);
+    }
 }
 
 /// 调试子视图可同时停靠在两侧，按正在绘制的侧栏布置项目按钮和布局菜单。

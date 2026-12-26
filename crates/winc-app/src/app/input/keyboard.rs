@@ -70,6 +70,12 @@ impl App {
     /// 处理顺序：取消文件树拖动、关闭「⋯」菜单、设置浮层（模态）、键位表中的快捷键，
     /// 最后按焦点分发。
     pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
+        // These commands also work over Settings, Vim, Terminal and Agent.
+        // A knowledge form owns its keystrokes without replacing editor focus.
+        if self.overlays.alert.is_none() && self.journal_key(event) {
+            self.input.taps = Default::default();
+            return;
+        }
         self.key_pressed(event);
         self.settle_tree();
     }
@@ -421,6 +427,60 @@ impl App {
     pub(in crate::app) fn key_base(&self, event: &KeyEvent) -> String {
         let plain = event.key_without_modifiers();
         winc_keymap::base_of(&plain, event.physical_key, self.pointer.modifiers)
+    }
+
+    fn journal_key(&mut self, event: &KeyEvent) -> bool {
+        let active = self.knowledge.active();
+        if event.state != ElementState::Pressed || is_modifier(&event.logical_key) {
+            return active;
+        }
+        let base = self.key_base(event);
+        if self.ime.preedit.is_empty()
+            && self.ime.field_preedit.is_empty()
+            && let Some(stroke) =
+                self.stroke_of(&event.logical_key, &base, event.physical_key, event.location)
+            && self.knowledge_stroke(&winc_keymap::current(), stroke, event.repeat)
+        {
+            return true;
+        }
+        if active {
+            self.cancel_chord();
+            if !self.knowledge_key(&event.logical_key, &base, event.repeat) {
+                self.on_key_field(event, &base, self.command_held());
+            }
+        }
+        active
+    }
+
+    pub(in crate::app) fn knowledge_stroke(
+        &mut self,
+        table: &[winc_keymap::Binding],
+        stroke: Stroke,
+        repeat: bool,
+    ) -> bool {
+        let pending = self.input.pending_chord.filter(|p| p.holds(self.focus)).map(|p| p.first);
+        // Always include Everywhere bindings, even when a terminal application
+        // would normally own Ctrl+Alt combinations.
+        let lookup = winc_keymap::lookup_allowed(table, stroke, pending, Context::Other, |b| {
+            matches!(b.action, Action::QuickNote | Action::WorkJournal
+                | Action::KnowledgeBase | Action::KnowledgeSettings)
+        });
+        match lookup {
+            Lookup::Run(actions) if !actions.is_empty() => {
+                self.cancel_chord();
+                if !repeat {
+                    self.knowledge_shortcut(actions[0]);
+                }
+                true
+            }
+            Lookup::Chord => {
+                self.input.pending_chord = Some(PendingChord::new(stroke, self.focus));
+                self.update_ime_area();
+                self.request_redraw();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// 将一次按键转换为 [`Stroke`]，参数含义见 [`Stroke::from_event`]。

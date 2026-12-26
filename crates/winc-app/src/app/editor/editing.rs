@@ -472,7 +472,7 @@ impl App {
     ///
     /// 返回 `false` 时选区按 `Palette::selection_inactive` 绘制。
     pub(crate) fn editor_focused(&self) -> bool {
-        self.focus == Focus::Editor && self.window.focused
+        self.focus == Focus::Editor && self.window.focused && !self.knowledge.active()
     }
 
     /// 返回编辑区水平滚动条的轨道：文字区，右端让出竖直滚动条。
@@ -634,6 +634,10 @@ impl App {
 
     /// 复制选区（`cut` 为 `true` 时剪切）；没有选区时操作光标所在的整行。
     pub(in crate::app) fn copy(&mut self, cut: bool) {
+        if self.knowledge.active() {
+            self.copy_field(cut);
+            return;
+        }
         // 十六进制视图：复制选中的字节，写成十六进制；只读，不能剪切。
         if self.hex_active() {
             if !cut {
@@ -778,6 +782,12 @@ impl App {
     /// 焦点在输入框时插入文本；在编辑区时粘贴文件、文本或图片，在文件树中粘贴文件或图片
     /// （见 `paste` 模块）。
     pub(in crate::app) fn paste(&mut self) {
+        if self.knowledge.active() {
+            if self.knowledge.form.is_some() && let Some(text) = self.clipboard_text() {
+                self.edit_field(|field| field.insert(&text));
+            }
+            return;
+        }
         if self.agent_focused() && self.paste_agent_images() {
             self.request_redraw();
             return;
@@ -808,6 +818,10 @@ impl App {
     /// 同 [`Self::paste_text`]；`rewrite` 为假时（粘贴为纯文本）不改写成 Markdown 的写法，
     /// 其余照常：整行复制的内容仍插入到当前行上方。
     pub(in crate::app) fn paste_text_as(&mut self, content: String, rewrite: bool) {
+        if self.knowledge.active() {
+            self.edit_field(|field| field.insert(&content));
+            return;
+        }
         // 空的未命名纯文本文档：按粘贴的内容识别语言（`editor.detectLanguageOnPaste`）。
         let blank = self.editor.active().is_some_and(|doc| {
             let untitled = doc.path.is_none() && doc.title.is_none();

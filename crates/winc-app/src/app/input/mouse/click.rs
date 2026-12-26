@@ -10,6 +10,15 @@ impl App {
     ///
     /// 左键按在按钮上时先不执行，留到松开（见 [`App::release_button`]）。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        if button == MouseButton::Left && self.panels.sidebar.switcher.press.is_some() {
+            self.cancel_workspace_drag();
+            self.refresh_pointer_hover();
+            self.update_cursor_icon();
+            self.request_redraw();
+        }
+        if self.knowledge_press(button) {
+            return;
+        }
         // A new press supersedes a selection whose release was lost outside the window.
         if button == MouseButton::Left
             && (self.pointer.drag == Drag::AgentText

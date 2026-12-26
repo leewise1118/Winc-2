@@ -173,6 +173,7 @@ pub(super) const COMMON: &[PresetRow] = &[
     row(DebugPanel, Global, &["cmd+shift+d"], &["ctrl+shift+d"]),
     row(DebugConsole, Global, &["cmd+alt+y"], &["ctrl+alt+y"]),
     row(ToggleWorkspaces, Everywhere, &["ctrl+cmd+w"], &["ctrl+alt+w"]),
+    row(QuickNote, Everywhere, &["ctrl+cmd+m"], &["ctrl+alt+m"]),
     row(OpenWorkspace, Everywhere, &["ctrl+cmd+o"], &["ctrl+alt+o"]),
     row(PreviousWorkspace, Everywhere, &["ctrl+cmd+pageup"], &["ctrl+alt+pageup"]),
     row(NextWorkspace, Everywhere, &["ctrl+cmd+pagedown"], &["ctrl+alt+pagedown"]),

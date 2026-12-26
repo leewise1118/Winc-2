@@ -575,6 +575,15 @@ impl App {
             SplitAgent => self.split_agent(),
             AgentToEditor => self.agent_to_editor(),
             ToggleWorkspaces => self.toggle_workspaces(),
+            QuickNote => self.knowledge_action(crate::app::knowledge::Action::Quick),
+            WorkJournal | KnowledgeBase | KnowledgeSettings => {
+                use crate::app::knowledge::{Action as K, Page};
+                self.knowledge_action(K::Page(match action {
+                    WorkJournal => Page::Log,
+                    KnowledgeBase => Page::Library,
+                    _ => Page::Settings,
+                }));
+            }
             OpenWorkspace => self.pick_workspace(),
             PreviousWorkspace | NextWorkspace => self.cycle_workspace(action == NextWorkspace),
             NewWorkspaceSession => {

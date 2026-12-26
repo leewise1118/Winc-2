@@ -210,6 +210,14 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>, log: Rect) {
     // Reserve the first heading before any text arrives, outside the Markdown cache.
     t.max = (end.y + if pending { 26. } else { 0. } - log.h).max(0.);
     t.last_prompt = end.prompt.min(t.max);
+    if let Some(row) = t.seek_message.take()
+        && row < t.ends.len()
+    {
+        // A journal link is in transcript coordinates. Resolve it after reflow
+        // so changes in the panel width or font do not shift the destination.
+        let top = row.checked_sub(1).map_or(0., |i| t.ends[i].y);
+        t.scroll = Some(top.min(t.max));
+    }
     let gap = t.max - t.top;
     if live && gap > 0.5 && gap < log.h {
         t.top = t.max - gap * (-elapsed * 28.).exp();

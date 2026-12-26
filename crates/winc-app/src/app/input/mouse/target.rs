@@ -148,6 +148,12 @@ impl App {
         if self.panels.sidebar.right_visible {
             client.push(l.right_sidebar_splitter);
         }
+        // 日志和知识库有独立的分栏。顶端也要由应用收到鼠标事件，否则
+        // Windows 会把按住分隔条的动作当成拖动窗口。
+        if self.knowledge.active() {
+            client.extend(self.knowledge.pane_dividers);
+            client.extend(self.knowledge.hits.iter().map(|(r, _)| *r));
+        }
         client.retain(|r| r.w > 0.0 && r.h > 0.0 && r.y < TOP_BAR_END && r.bottom() > 0.0);
         client
     }
@@ -585,6 +591,11 @@ impl App {
         if let Some(target) = self.git_panel_target(x, y) {
             return target;
         }
+        // 热区延伸到两边卡片的边缘，先于侧栏行、滚动条和编辑区判断。
+        // 显示完整名称的行仍覆盖分隔条，见 `on_sidebar_splitter`。
+        if self.on_sidebar_splitter(x, y) {
+            return Target::Splitter;
+        }
         if self.hits.tree_more.is_some_and(|more| more.contains(x, y)) {
             return Target::TreeMore;
         }
@@ -632,11 +643,7 @@ impl App {
         if l.search.contains(x, y) {
             return Target::Search;
         }
-        // 写全名的那一行画在分隔条之上，在这一行的高度内按下作用于这一行；其他高度拖动分隔条。
         let over_row = self.over_tree_overflow_row(y);
-        if self.on_sidebar_splitter(x, y) {
-            return Target::Splitter;
-        }
         if let Some(tool) = hit(&self.hits.tree_tools, x, y) {
             return Target::TreeTool(tool);
         }

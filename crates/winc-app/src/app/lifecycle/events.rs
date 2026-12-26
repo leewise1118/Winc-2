@@ -731,6 +731,7 @@ impl App {
         self.update_foreground(focused);
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
+            self.stop_knowledge_assist();
             self.cancel_touch();
             self.set_recording(false);
             self.frame.after_paint = None;
@@ -1160,6 +1161,7 @@ impl App {
 
         let resize = self.terminal_resize_tick(now);
         earliest(&mut wake, resize);
+        earliest(&mut wake, self.knowledge_tick(now));
         let find = self.terminal_find_wake(now);
         earliest(&mut wake, find);
         let held = self.terminal_held_input_tick(now);

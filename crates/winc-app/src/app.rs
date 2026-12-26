@@ -9,6 +9,7 @@ pub(crate) mod native_debug;
 
 pub(crate) mod animation;
 pub(crate) mod conversation;
+pub(crate) mod knowledge;
 pub(crate) mod bar_buttons;
 pub(crate) mod debug;
 pub(crate) mod diff;
@@ -1065,6 +1066,7 @@ pub struct App {
     /// 侧栏及其中的面板：文件树、搜索、大纲，以及文件树中的重命名和拖入。
     pub(crate) panels: workspace::Panels,
     pub(crate) conversation: conversation::Conversation,
+    pub(crate) knowledge: knowledge::Hub,
     pub(crate) agent_sessions: Vec<conversation::Conversation>,
     pub(crate) agent_sidebar: conversation::SessionSidebar,
     /// 滚动的状态：滚轮与触控板的输入、平滑滚动的过渡、惯性滚动和滚动条的显示。
@@ -1382,10 +1384,12 @@ impl App {
     /// 按住鼠标时切换到其他应用不会收到松开事件；若不结束拖动，切回后即使未按键，
     /// 移动鼠标时分隔条、选区、滚动条和标签仍会跟随移动。
     fn drop_drags(&mut self) {
+        self.cancel_knowledge_drag();
         self.conversation.transcript.pressed = None;
         if let Some(alert) = &mut self.overlays.alert {
             alert.armed = None;
         }
+        self.cancel_workspace_drag();
         self.cancel_tree_drag();
         self.cancel_commit_drag();
         self.cancel_tab_drag();

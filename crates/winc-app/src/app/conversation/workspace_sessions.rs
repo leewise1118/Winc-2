@@ -274,7 +274,20 @@ fn edit_record(
 impl App {
     pub(crate) fn session_action(&mut self, id: u64, action: SessionAction) {
         use SessionAction::*;
-        if matches!(action, Rename | Delete) {
+        if matches!(action, Summarize | ContinueSummary | SelectForMerge) {
+            let cache = &self.agent_sidebar.history_cache;
+            let source = if let Some(c) = self.sidebar_conversations().find(|c| c.row_id() == id) {
+                c.knowledge_record()
+            } else {
+                cache.saved.iter().find(|(row, _)| row.id == id).and_then(|(_, meta)| {
+                    let root = cache.root.clone()?;
+                    let record = Conversation::records_at(cache.file.clone()?)
+                        .into_iter().find(|r| same(r, meta))?;
+                    Some((root, record))
+                })
+            };
+            self.knowledge_session_action(source, action);
+        } else if matches!(action, Rename | Delete) {
             let mut name = crate::app::TextField::default();
             if let Some(row) = self.workspace_sessions().iter().find(|s| s.id == id) {
                 if action == Rename {

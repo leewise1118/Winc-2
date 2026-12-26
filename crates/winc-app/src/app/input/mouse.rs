@@ -46,6 +46,9 @@ impl App {
     /// 左键按在关闭按钮上、或中键按在标签上之后，松开时鼠标仍在同一个标签上才关闭该标签；
     /// 左键按在窗口按钮上之后，松开时鼠标仍在同一个按钮上才执行该按钮。
     pub(in crate::app) fn on_mouse_up(&mut self, button: MouseButton) {
+        if self.knowledge_release(button) {
+            return;
+        }
         if button == MouseButton::Left && self.alert_mouse_up() {
             return;
         }
@@ -173,7 +176,8 @@ impl App {
         if matches!(self.pointer.drag, Drag::TerminalDivider { .. }) {
             self.terminal_dragging(false);
         }
-        if matches!(self.pointer.drag, Drag::Splitter { .. }) {
+        let was_sidebar = matches!(self.pointer.drag, Drag::Splitter { .. });
+        if was_sidebar {
             self.remember_panel_width();
         }
         if persist_layout {
@@ -200,7 +204,7 @@ impl App {
         if was_diff_split {
             self.request_redraw();
         }
-        if was_scrollbar || was_tab || was_block || was_diff_split || was_sessions {
+        if was_scrollbar || was_tab || was_block || was_diff_split || was_sessions || was_sidebar {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
@@ -221,6 +225,9 @@ impl App {
     ///
     /// 触控板的手势阶段 `phase` 用于区分两次手势：调整字号与滚动的方向都在手势开始时确定。
     pub(in crate::app) fn on_wheel_event(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
+        if self.knowledge_wheel(delta) {
+            return;
+        }
         let (x, y) = self.pointer.mouse;
         if self.layout.workspaces.contains(x, y) && !self.covered_by_overlay(x, y) {
             let panel = &mut self.panels.sidebar.switcher;
@@ -482,6 +489,9 @@ impl App {
     /// 处理双指捏合 `delta`（放大为正，相对变化）：交给鼠标所在的图、PDF、图片，或调整编辑区、
     /// 终端、Markdown 预览的字号。
     pub(in crate::app) fn pinch(&mut self, delta: f32) {
+        if self.knowledge.active() {
+            return;
+        }
         if self.diagram_view_pinch(delta) {
             return;
         }

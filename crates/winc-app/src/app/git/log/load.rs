@@ -58,7 +58,7 @@ impl App {
     ///
     /// `pin` 为真时把该提交固定在列表最前面（见 `LogQuery::pin`），用于任何分支都走不到、
     /// 因而不在日志中的提交。
-    pub(super) fn show_log_commit(&mut self, root: PathBuf, oid: &str, pin: bool) {
+    pub(in crate::app) fn show_log_commit(&mut self, root: PathBuf, oid: &str, pin: bool) {
         let (id, new) = self.open_log_document(log_title());
         self.set_focus(self.log_focus());
         self.clear_log_compare();

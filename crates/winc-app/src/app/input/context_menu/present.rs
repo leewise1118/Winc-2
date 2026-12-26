@@ -370,6 +370,13 @@ impl App {
                 let item = |a| MenuEntry::Item(MenuCommand::ThreadAction(a),true);
                 let mut entries=vec![item(Rename)];
                 if *running {entries.push(item(Stop));}
+                entries.extend([
+                    MenuEntry::Separator,
+                    item(Summarize),
+                    item(ContinueSummary),
+                    item(SelectForMerge),
+                    MenuEntry::Separator,
+                ]);
                 entries.push(item(if *archived {Restore} else {Archive}));
                 entries.push(item(Delete));
                 entries

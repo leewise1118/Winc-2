@@ -9,6 +9,10 @@ use winc_layout::PanelButton;
 impl App {
     /// 根据鼠标位置和拖动状态更新鼠标指针的样式；鼠标在其他窗格上时按那个窗格判断。
     pub(in crate::app) fn update_cursor_icon(&mut self) {
+        if self.knowledge_resize_cursor() {
+            self.set_cursor_icon(CursorIcon::ColResize);
+            return;
+        }
         self.in_hovered_pane(Self::place_cursor_icon);
     }
 

@@ -136,14 +136,19 @@ impl App {
         if let Some(title) = &c.custom_title {
             map.insert("customTitle".into(), Json::String(title.clone()));
         }
-        map.insert("draft".into(), Json::String(c.input.text().into()));
+        // Never restore material derived from a protected source as unrestricted text.
+        if c.draft_sources.is_empty() {
+            map.insert("draft".into(), Json::String(c.input.text().into()));
+        }
         map.insert("unread".into(), Json::Bool(c.unread));
         let parallel = self.agent_sessions.iter().map(|other| {
             let mut saved = BTreeMap::new();
             if let Some(title) = &other.custom_title {
                 saved.insert("customTitle".into(), Json::String(title.clone()));
             }
-            saved.insert("draft".into(), Json::String(other.input.text().to_owned()));
+            if other.draft_sources.is_empty() {
+                saved.insert("draft".into(), Json::String(other.input.text().to_owned()));
+            }
             saved.insert("unread".into(), Json::Bool(other.unread));
             if let Some(profile) = &other.controls.profile {
                 saved.insert("profile".into(), Json::String(profile.clone()));

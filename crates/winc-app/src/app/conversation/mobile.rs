@@ -230,6 +230,7 @@ impl Conversation {
         self.turn_start = self.messages.len();
         self.turn_clock = Some(std::time::Instant::now());
         self.activity_time = super::history::now_micros();
+        self.mark_knowledge_turn(Vec::new());
         self.archived = false;
         self.followed = None;
         self.transcript.scroll = None;

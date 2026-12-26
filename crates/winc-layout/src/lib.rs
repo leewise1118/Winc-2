@@ -201,8 +201,14 @@ impl Layout {
         let files = if files_right { right_sidebar } else { sidebar };
         let sidebar_header = Rect::new(files.x, TOP_BAR_END, files.w, SIDEBAR_HEADER);
         let tree = Rect::new(files.x, sidebar_header.bottom(), files.w, (files.bottom() - sidebar_header.bottom()).max(0.0));
+        // 鼠标常落在卡片边线上。除间隙外，两边各留 2 个逻辑像素，覆盖左右边界和缩放取整误差。
         let divider = |x, visible, s: f32| {
-            if s >= 1.0 && visible > m { Rect::new(x - 3.0, 0.0, 6.0, body_h) } else { Rect::default() }
+            if s >= 1.0 && visible > m {
+                let half = ISLAND_GAP / 2.0 + 2.0;
+                Rect::new(x - half, 0.0, half * 2.0, body_h)
+            } else {
+                Rect::default()
+            }
         };
         let splitter = divider(left, left, shown[0]);
         let right_sidebar_splitter = divider(width - right, right, shown[1]);

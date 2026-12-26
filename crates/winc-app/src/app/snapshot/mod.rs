@@ -25,6 +25,7 @@ mod editor;
 mod git;
 mod git_layout;
 mod input;
+mod knowledge_ui;
 #[cfg(unix)]
 mod lsp;
 mod preview;

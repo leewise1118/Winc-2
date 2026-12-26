@@ -197,6 +197,7 @@ impl App {
                 .root()
                 .ok_or("Open a workspace to enable writes")?;
             checked_path(root, path)?;
+            self.check_knowledge_path(path)?;
             let prior = match std::fs::read_to_string(path) {
                 Ok(s) => Some(s),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,

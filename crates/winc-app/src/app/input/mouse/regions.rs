@@ -498,6 +498,19 @@ impl App {
             && !self.in_result_overflow(x, y)
     }
 
+    /// 拖动时始终标出按下的那一侧，即使鼠标已越过最小或最大宽度。
+    pub(crate) fn active_sidebar_splitter(&self) -> Option<cpui_render::Rect> {
+        let sides = [self.layout.splitter, self.layout.right_sidebar_splitter];
+        match self.pointer.drag {
+            Drag::Splitter { right, .. } => Some(sides[usize::from(right)]),
+            Drag::None if self.pointer.hover == Hover::Splitter => {
+                let (x, y) = self.mouse();
+                sides.into_iter().find(|r| r.contains(x, y))
+            }
+            _ => None,
+        }
+    }
+
     /// 按下大纲中的一处：标题行、箭头、符号行按绘制时记下的位置处理，列表的空白处把焦点交给
     /// 大纲。
     fn click_outline(&mut self, x: f32, y: f32) {

@@ -36,6 +36,8 @@ mod editor;
 mod fields;
 mod find_bar;
 mod git;
+mod knowledge;
+pub(crate) use knowledge::ReaderCache;
 mod overlays;
 mod plugin_input;
 mod popover;
@@ -180,8 +182,13 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
 /// 绘制顺序为：先绘制底色（[`base`]）和侧栏、顶栏、编辑区、状态栏，再绘制查找条、跳转条、
 /// 快速打开卡片、提示条等浮层；设置浮层打开时覆盖整个窗口并直接返回，其余情况最后绘制悬停提示。
 pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
-    draw_contents(app, frame);
-    draw_linux_window_border(app, frame);
+    if !knowledge::draw_page(app, frame) {
+        draw_contents(app, frame);
+    }
+    knowledge::draw_overlay(app, frame);
+    if app.knowledge.assist.is_none() {
+        draw_linux_window_border(app, frame);
+    }
 }
 
 /// Linux 自绘无边框窗口在非最大化/非全屏时没有系统边框与阴影，在最外圈绘制 1 像素边框与
@@ -281,6 +288,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
 
     if layout.sidebar.w > 0.0 || layout.right_sidebar.w > 0.0 {
         draw_sidebar(app, frame);
+        knowledge::draw_workspace_tabs(app, frame);
     }
     // 本帧没有绘制工具栏（侧栏收起或处于搜索视图）时，收起动画直接结束，不需要额外一帧。
     if !partial && app.hits.tree_tools.is_empty() && app.hits.tree_more.is_none() {
@@ -321,7 +329,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
         draw_window_controls(app, frame);
     }
     if !partial || frame.damaged(layout.status) {
-        draw_status(app, frame);
+        knowledge::draw_status_bar(app, frame);
     }
     draw_island_corners(app, frame, !covered && !git_full, !git_full);
     draw_file_drop(app, frame);

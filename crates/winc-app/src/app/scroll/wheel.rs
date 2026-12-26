@@ -218,6 +218,9 @@ impl App {
     ///
     /// 用于没有手势信息的来源（触摸滚动）；窗口的滚轮事件经 [`Self::scroll_by_wheel`] 处理。
     pub(in crate::app) fn on_wheel(&mut self, delta: MouseScrollDelta) {
+        if self.knowledge_wheel(delta) {
+            return;
+        }
         let (x, y) = self.pointer.mouse;
         if let Some(i) = self.lsp_tip_at(x, y)
             && self.hits.lsp_tips[i].max_scroll() > 0.0
@@ -423,6 +426,10 @@ impl App {
     ///
     /// 记下的区域已不可滚动时（切换了标签页、关闭了面板）丢弃余下的距离。
     pub(in crate::app) fn advance_wheel_glide(&mut self) {
+        if self.knowledge.active() {
+            self.scroll.wheel.glide = None;
+            return;
+        }
         let Some(pane) = self.scroll.wheel.glide.as_ref().map(|g| g.pane) else {
             return;
         };

@@ -25,7 +25,19 @@ impl App {
             action,
             Copy | Cut | Paste | TerminalCopy | TerminalPaste | SelectAll | Undo | Redo
         );
-        if !edits || self.focused_field().is_none() {
+        if !edits {
+            return false;
+        }
+        if self.knowledge.active() && self.knowledge.form.is_none() {
+            use crate::app::knowledge::{Action as Journal, Page};
+            match action {
+                Undo => self.knowledge_action(Journal::Undo),
+                Copy if self.knowledge.page == Some(Page::Draft) => self.knowledge_action(Journal::CopyDraft),
+                _ => {}
+            }
+            return true;
+        }
+        if self.focused_field().is_none() {
             return false;
         }
         match action {
@@ -44,6 +56,10 @@ impl App {
 
     /// 返回当前持有焦点的输入框；焦点不在输入框上时返回 `None`。
     pub(super) fn focused_field(&mut self) -> Option<&mut TextField> {
+        if self.knowledge.active() {
+            let form = self.knowledge.form.as_mut()?;
+            return form.fields.get_mut(form.focus);
+        }
         match self.focus {
             Focus::Agent => Some(&mut self.conversation.input),
             Focus::Editor if self.agent_in_editor() => Some(&mut self.conversation.input),
@@ -103,6 +119,12 @@ impl App {
         };
 
         if edit(field) {
+            if self.knowledge.active() {
+                self.k_save_draft();
+                self.reset_blink();
+                self.request_redraw();
+                return;
+            }
             match self.focus {
                 Focus::Search => {
                     self.bars.search.query = self.bars.find.input.text().to_owned();
@@ -159,7 +181,8 @@ impl App {
 
     /// 复制输入框中选中的文字；`cut` 为 `true` 时同时删除选中的文字。
     pub(super) fn copy_field(&mut self, cut: bool) {
-        if !cut
+        if !self.knowledge.active()
+            && !cut
             && self.agent_focused()
             && let Some(text) = self.conversation.transcript.selected()
         {

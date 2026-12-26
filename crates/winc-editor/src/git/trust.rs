@@ -316,6 +316,15 @@ impl Git {
             .map(|(risks, _)| risks)
     }
 
+    /// 复用配置检查取出实际生效的作者邮箱，不扫描工作树。没有设置时返回空字符串。
+    ///
+    /// # Errors
+    ///
+    /// 配置读取失败时返回原因。
+    pub fn configured_email(&self, root: &Path) -> Result<String, String> {
+        self.inspect_with(root, &Cancel::default()).map(|(_, email)| email)
+    }
+
     /// 使仓库 `root` 缓存的配置与风险检查失效（例如 `.git/config` 变更或手动完整刷新时）。
     pub fn invalidate_inspection(&self, root: &Path) {
         let mut trust = self.lock();

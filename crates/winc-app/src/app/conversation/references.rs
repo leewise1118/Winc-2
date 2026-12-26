@@ -55,9 +55,13 @@ impl Conversation {
             }
             let label = format!("@thread:{} {title}", i + 1);
             if let Some(body) = r.get("messages") {
-                self.controls
-                    .menu
-                    .push((label.clone(), Choice::Snapshot(label, body.compact())));
+                let sources: Vec<_> = knowledge::turns(r).into_values().flat_map(|turn| turn.references).collect();
+                let choice = if sources.is_empty() {
+                    Choice::Snapshot(label.clone(), body.compact())
+                } else {
+                    Choice::ReferencedSession(label.clone(), body.compact(), sources)
+                };
+                self.controls.menu.push((label, choice));
             }
         }
     }

@@ -31,6 +31,87 @@ fn row(app: &App, key: WindowKey, session: Option<usize>) -> Rect {
 }
 
 #[test]
+fn workspace_sidebar_edges_resize_beside_a_diff() {
+    use winc_editor::diff_view::{DiffSide, DiffView};
+    use winit::window::CursorIcon;
+
+    let dir = sample_folder("workspace-sidebar-diff");
+    let mut app = app_with(&dir, false);
+    let lang = winc_syntax::detect("main.rs");
+    let view = DiffView::new(
+        DiffSide::new("old", "before", None, lang),
+        DiffSide::new("new", "after", None, lang),
+    );
+    app.show_compare("main.rs", view);
+    app.show_workspaces();
+    for right in [false, true] {
+        if right {
+            app.toggle_sidebar_view_side(SidebarView::Workspaces);
+        }
+        paint(&mut app);
+        let area = app.layout.workspaces;
+        assert!(area.w > 0.);
+        let edge = if right { area.x } else { area.right() };
+        let direction = if right { -1. } else { 1. };
+        let y = area.y + area.h / 2.;
+        // 分别从编辑器、卡片边线和工作区卡片内侧靠近，悬停和按下的命中结果须一致。
+        for offset in [winc_theme::ISLAND_GAP + 1., 0., -1.] {
+            app.on_mouse_move(edge + direction * offset, y);
+            assert_eq!(app.pointer.hover, Hover::Splitter);
+            assert_eq!(app.pointer.cursor_icon, CursorIcon::ColResize);
+        }
+        app.on_mouse_down(MouseButton::Left);
+        assert!(matches!(app.pointer.drag, Drag::Splitter { right: side, .. } if side == right));
+        app.on_mouse_move(edge + direction * 31., y);
+        assert_eq!(app.pointer.cursor_icon, CursorIcon::ColResize);
+        app.on_mouse_up(MouseButton::Left);
+        assert_eq!(app.pointer.drag, Drag::None);
+        assert_eq!(app.pointer.hover, Hover::Splitter);
+        assert_eq!(app.pointer.cursor_icon, CursorIcon::ColResize);
+        assert_eq!(app.layout.workspaces.w, area.w + 32.);
+    }
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn workspace_drag_does_not_capture_splitters_after_lost_release() {
+    let (mut winc, _, b, first, second) = pair("workspace-lost-release");
+    winc.settle_for_test();
+    let app = winc.app(b);
+    app.show_workspaces();
+    for blurred in [true, false] {
+        paint(app);
+        let r = row(app, b, None);
+        app.on_mouse_move(r.x + 80., r.y + 10.);
+        app.on_mouse_down(MouseButton::Left);
+        app.on_mouse_move(r.x + 80., r.y + 20.);
+        assert!(app.panels.sidebar.switcher.dragging);
+        if blurred {
+            app.focus_changed(false);
+            app.focus_changed(true);
+            assert!(app.panels.sidebar.switcher.press.is_none());
+            assert!(!app.panels.sidebar.switcher.dragging);
+        }
+        let area = app.layout.workspaces;
+        let x = area.right() + winc_theme::ISLAND_GAP / 2.;
+        let y = area.y + 100.;
+        app.on_mouse_move(x, y);
+        app.on_mouse_down(MouseButton::Left);
+        assert!(matches!(app.pointer.drag, Drag::Splitter { right: false, .. }));
+        assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::ColResize);
+        app.on_mouse_move(x + 28., y);
+        app.on_mouse_up(MouseButton::Left);
+        assert_eq!(app.layout.workspaces.w, area.w + 28.);
+        assert!(app.panels.sidebar.switcher.press.is_none());
+        assert!(!app.panels.sidebar.switcher.dragging);
+    }
+    drop(winc);
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}
+
+#[test]
 fn workspace_actions_and_button_hovers() {
     use crate::app::workspace::switcher::WorkspaceButton::*;
     use winc_keymap::Action;

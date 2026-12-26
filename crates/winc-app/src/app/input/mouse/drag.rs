@@ -22,6 +22,10 @@ impl App {
 
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
+        if let Some(icon) = self.knowledge_motion(x, y) {
+            self.set_cursor_icon(icon);
+            return;
+        }
         let moved = self.pointer.mouse != (x, y);
         let panel = &mut self.panels.sidebar.switcher;
         if let Some((row, _, start)) = &panel.press {

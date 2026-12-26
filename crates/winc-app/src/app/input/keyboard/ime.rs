@@ -20,6 +20,26 @@ impl App {
         if self.overlays.alert.is_some() {
             return;
         }
+        if self.knowledge.active() {
+            if self.knowledge.choices.is_some() {
+                self.ime.clear_preedit();
+                return;
+            }
+            match ime {
+                Ime::Preedit(text, cursor) if self.knowledge.form.is_some() => {
+                    self.ime.preedit.clear();
+                    self.ime.field_preedit = text;
+                    self.ime.preedit_cursor = cursor.map(|(_, end)| end);
+                }
+                Ime::Commit(text) => {
+                    self.ime.clear_preedit();
+                    self.edit_field(|field| field.insert(&text));
+                }
+                _ => self.ime.clear_preedit(),
+            }
+            self.request_redraw();
+            return;
+        }
         if matches!(ime, Ime::Preedit(..) | Ime::Commit(_)) {
             self.dismiss_hover_card();
             self.dismiss_lsp_hover();
@@ -100,7 +120,7 @@ impl App {
     /// 组字文字显示在焦点所在的一处：编辑区、可编辑的预览和终端都读取同一份文字，各自只在
     /// 持有焦点时显示。
     pub(crate) fn preedit_at(&self, focus: Focus) -> &str {
-        if self.focus == focus {
+        if self.focus == focus && !self.knowledge.active() {
             &self.ime.preedit
         } else {
             ""
@@ -116,6 +136,9 @@ impl App {
         // 提示框接管按键，底下的输入位置保留到关闭后再恢复。
         if self.overlays.alert.is_some() {
             return false;
+        }
+        if self.knowledge.active() {
+            return self.knowledge.form.is_some();
         }
         if self.agent_focused() {
             return true;
@@ -150,6 +173,7 @@ impl App {
         };
         let editor = if self.window.focused
             && !self.window.hidden
+            && !self.knowledge.active()
             && self.focus == Focus::Editor
             && !self.settings.open
             && !self.overlays.has_dialog()
@@ -279,7 +303,7 @@ pub struct ImeState {
 }
 
 impl ImeState {
-    fn clear_preedit(&mut self) {
+    pub(in crate::app) fn clear_preedit(&mut self) {
         self.preedit.clear();
         self.field_preedit.clear();
         self.preedit_cursor = None;

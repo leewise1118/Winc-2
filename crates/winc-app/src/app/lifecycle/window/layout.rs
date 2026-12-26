@@ -137,7 +137,7 @@ impl App {
         if self.sidebar_view_shown(SidebarView::Workspaces) {
             let side = self.sidebar_view_rect(SidebarView::Workspaces);
             self.layout.workspaces = Rect::new(
-                side.x, TOP_BAR_END, side.w, (side.bottom() - TOP_BAR_END).max(0.0),
+                side.x, TOP_BAR_END + 38., side.w, (side.bottom() - TOP_BAR_END - 38.).max(0.0),
             );
         }
         if !self.sidebar_view_shown(SidebarView::Files) {

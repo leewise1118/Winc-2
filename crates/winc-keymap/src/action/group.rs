@@ -238,6 +238,7 @@ impl Action {
             | SplitAgent
             | AgentToEditor
             | ToggleWorkspaces
+            | QuickNote | WorkJournal | KnowledgeBase | KnowledgeSettings
             | OpenWorkspace
             | PreviousWorkspace
             | NextWorkspace
