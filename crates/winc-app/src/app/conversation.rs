@@ -833,8 +833,8 @@ impl App {
             }
             blocks.push(format!("{kind}\n{output}"));
         }
-        Ok(blocks)
         self.append_review_comments(&mut blocks[0])?;
+        Ok(blocks)
     }
     fn read_agent_file(&self, line: &str) -> bool {
         let Some(msg) = Json::parse(line) else {
@@ -1163,11 +1163,11 @@ impl App {
         let blocks = match self.agent_context() {
             Ok(v) => v,
             Err(e) => {
-                self.conversation.status = e;
-                return;
                 if !self.conversation.comments.is_empty() {
                     self.flash(&e);
                 }
+                self.conversation.status = e;
+                return;
             }
         };
         let c = &mut self.conversation;
@@ -1188,9 +1188,9 @@ impl App {
             chips: std::mem::take(&mut c.chips),
             extra: std::mem::take(&mut c.extra),
         });
+        c.comments.clear();
         let queued = c.next_prompt;
         c.next_prompt += 1;
-        c.comments.clear();
         c.controls.menu.clear();
         c.controls.query.clear();
         c.input = TextField::multiline();
@@ -1223,11 +1223,11 @@ impl App {
                 Choice::Bottom,
             ))
         }
-        if c.has_review() {
-            bars.push((c.review_title(), Choice::Review))
         if !c.comments.is_empty() {
             bars.push((winc_i18n::t!("review-pending", count = c.comments.len()), Choice::Comments));
         }
+        if c.has_review() {
+            bars.push((c.review_title(), Choice::Review))
         }
         if !c.controls.plan.is_empty() {
             bars.push((

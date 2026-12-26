@@ -1209,6 +1209,15 @@ fn agent_symbol_context_and_session_menu() {
         let (_, input, send) = app.agent_parts(false);
         let original = app.conversation.input.text().to_owned();
         click(&mut app, (input.x + 15., input.y + 8.));
+        assert!(app.agent_sidebar.open);
+        app.on_mouse_move(send.right() - 1., send.y + 5.);
+        assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
+        click(&mut app, (send.right() - 1., send.y + 5.));
+        assert!(!app.agent_sidebar.open);
+        assert_eq!(app.conversation.input.text(), original);
+    }
+}
+
 #[test]
 fn agent_diff_comments_gutter_and_stale_file() {
     use winc_editor::diff_view::{DiffSide, DiffView};
@@ -1300,15 +1309,6 @@ fn agent_diff_comments_batch_and_guard_drafts() {
     assert_eq!(app.comment_at(snapshot, 1, 0), Some(0));
     app.run_agent_menu(1);
     assert!(app.conversation.comments.is_empty());
-}
-
-        assert!(app.agent_sidebar.open);
-        app.on_mouse_move(send.right() - 1., send.y + 5.);
-        assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
-        click(&mut app, (send.right() - 1., send.y + 5.));
-        assert!(!app.agent_sidebar.open);
-        assert_eq!(app.conversation.input.text(), original);
-    }
 }
 
 #[test]
