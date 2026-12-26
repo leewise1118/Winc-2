@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::knowledge::SmartAction as Smart;
 
 impl Ui<'_, '_> {
     pub(super) fn tooltips(&mut self) {
@@ -6,10 +7,12 @@ impl Ui<'_, '_> {
         let Some((r, action)) = self.hits.iter().rev().find(|(r, _)| r.contains(x, y)) else {
             return;
         };
-        if r.w > 29. || r.h > 29. {
-            return;
-        }
         let caption = match action {
+            Act::Smart(Smart::Run) => "增量整理已授权项目中新增和变化的资料",
+            Act::Smart(Smart::Menu) => "选择整理范围、查看历史或设置",
+            Act::Smart(Smart::Selected) => "智能整理选中的工作日志",
+            Act::Smart(Smart::Stop) => "停止当前整理任务",
+            _ if r.w > 29. || r.h > 29. => return,
             Act::Close => "返回编辑器",
             Act::Navigation => "切换导航栏",
             Act::Inspector => "切换详情栏",

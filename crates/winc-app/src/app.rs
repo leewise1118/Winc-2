@@ -579,6 +579,8 @@ pub enum UserEvent {
     FilesCompared,
     /// 后台已找出与当前文件相关的下一个文件。
     RelatedFound,
+    /// 知识库智能整理已结束，可接收最后的进度和审核建议。
+    KnowledgeCurated,
     /// 确认框上确认了全部替换；参数为弹出确认框时结果列表中的匹配总数。
     ReplaceAllConfirmed(usize),
 }
@@ -1282,6 +1284,7 @@ impl App {
             UserEvent::Compared => self.poll_compares(),
             UserEvent::FilesCompared => self.poll_file_compares(),
             UserEvent::RelatedFound => self.poll_related_file(),
+            UserEvent::KnowledgeCurated => self.poll_smart(),
             other => debug_assert!(false, "{other:?} 不是后台任务做完的事件"),
         }
     }

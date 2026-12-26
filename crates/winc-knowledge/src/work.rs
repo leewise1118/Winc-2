@@ -414,6 +414,7 @@ impl State {
         a.original.clone_from(&old.original);
         a.recorded = old.recorded;
         a.source_key.clone_from(&old.source_key);
+        a.import_scope.clone_from(&old.import_scope);
         a.workspace.clone_from(&old.workspace);
         a.session.clone_from(&old.session);
         a.profile.clone_from(&old.profile);

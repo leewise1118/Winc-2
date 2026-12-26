@@ -9,6 +9,39 @@ fn window() -> App {
 }
 
 #[test]
+fn smart_button_and_scheduled_catchup_use_the_same_worker_and_history() -> Result<(), String> {
+    use SmartAction as S;
+    let mut app = window();
+    app.k_dispatch(Action::Page(Page::Library))?;
+    let project = app.k_change(|s| s.add_project("集成演练", WorkKind::Personal))?;
+    let mut config = SmartSettings {
+        projects: vec![project],
+        endpoint: "http://127.0.0.1:1/v1/chat/completions".into(),
+        model: "unreachable".into(),
+        ..Default::default()
+    };
+    app.save_smart(config.clone())?;
+    config.enabled = true;
+    app.save_smart(config.clone())?;
+    // No documents and no bound repository: neither job should try to contact a model.
+    app.k_dispatch(Action::Smart(S::Run))?;
+    assert!(!app.knowledge.smart.running);
+    assert_eq!(app.knowledge.data.smart_history.len(), 1);
+    assert!(app.knowledge.data.smart_history[0].contains("没有符合条件"));
+    config.minute = 0;
+    config.scheduled = true;
+    app.save_smart(config)?;
+    assert!(curation::due(&app.knowledge.data, now()));
+    app.scheduled_smart()?;
+    assert_eq!(app.knowledge.data.smart_history.len(), 2);
+    assert!(app.knowledge.data.smart_history[0].contains("定时增量"));
+    assert!(!curation::due(&app.knowledge.data, now()));
+    app.scheduled_smart()?;
+    assert_eq!(app.knowledge.data.smart_history.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn assisted_view_is_scoped_to_one_run_and_expires_without_exposing_the_journal() {
     let mut app = window();
     app.window.focused = true;

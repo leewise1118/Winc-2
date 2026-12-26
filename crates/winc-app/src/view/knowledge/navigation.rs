@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::knowledge::SmartAction as Smart;
 use std::collections::BTreeSet;
 
 impl Ui<'_, '_> {
@@ -185,7 +186,15 @@ impl Ui<'_, '_> {
                     y += 33.;
                 }
             }
-            y += 12.;
+            self.nav(
+                row(x, y, w, 32.),
+                Icon::Clock,
+                "整理历史",
+                if k.smart.running { "进行中" } else { "" },
+                page == Page::Library && k.browse == 5,
+                Act::Smart(Smart::History),
+            );
+            y += 47.;
         } else {
             for (label, icon, target) in [
                 ("项目关联", Icon::Folders, Page::Projects),

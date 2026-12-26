@@ -13,6 +13,7 @@ mod import;
 mod tests;
 pub(super) use context::{Authorization, reference_id};
 pub(crate) use import::SourceState;
+pub(in crate::app) use import::smart_import;
 
 pub(super) const SOURCE_TITLE: &str = "工作日志 · 原文 #";
 

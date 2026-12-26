@@ -313,6 +313,7 @@ impl State {
             .position(|c| c.id == id)
             .ok_or("找不到候选")?;
         let c = self.candidates[index].clone();
+        crate::smart::validate_candidate(self, &c)?;
         if !matches!(c.decision, Decision::Pending | Decision::Deferred) {
             return Err("该候选已经处理".into());
         }
@@ -353,6 +354,12 @@ impl State {
         };
         article.title = c.title;
         article.body = c.body;
+        if c.key.starts_with("smart/") {
+            article.tags.extend(c.tags);
+            article
+                .references
+                .extend(c.article_versions.keys().copied());
+        }
         for source in &c.sources {
             if let Some(activity) = self.activity(*source) {
                 article.references.extend(

@@ -208,6 +208,7 @@ pub(super) fn draw_page(a: &mut App, f: &mut Frame<'_>) -> bool {
         0
     };
     if a.knowledge.form.is_none() && a.knowledge.assist.is_none() {
+        ui.choice_list();
         ui.tooltips();
     }
     let Ui {

@@ -7,6 +7,9 @@ mod library;
 mod notes;
 mod preferences;
 mod report;
+mod smart_run;
+mod smart_ui;
+pub(crate) use smart_ui::SmartAction;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -31,6 +34,7 @@ pub(crate) struct Runtime {
     pub(super) next: Option<Instant>,
     scan: Option<Instant>,
     job: Option<mpsc::Receiver<Result<(), String>>>,
+    smart_worker: Option<smart_run::Worker>,
     permit: Option<automation::Permit>,
     suspended: Option<(Form, f32)>,
     notice: Option<Instant>,
@@ -108,6 +112,7 @@ impl Hub {
             .aliases
             .as_ref()
             .map_or_else(Vec::new, |(_, aliases)| data.recommend(aliases));
+        self.smart.config.clone_from(&data.smart_config);
         self.data = data;
         self.runtime.loaded = true;
     }
@@ -323,6 +328,7 @@ impl App {
         if self.knowledge.choices.is_some() {
             match action {
                 A::DismissChoice | A::Cancel => self.knowledge.choices = None,
+                A::Choose(index) if self.knowledge.form.is_none() => self.k_smart_choose(index)?,
                 A::Choose(index) => self.k_choose(index)?,
                 _ => {}
             }
@@ -340,6 +346,7 @@ impl App {
         }
         let k = &mut self.knowledge;
         match action {
+            A::Smart(cmd) => self.smart_ui(cmd)?,
             A::Assist => self.k_assist_preview()?,
             A::AssistRun | A::AssistExit => return Err("尚未开启本次协作".into()),
             A::Close if k.page == Some(Page::Reader) => {
@@ -425,6 +432,9 @@ impl App {
                 k.reset_range();
             }
             A::Project(id) => {
+                if k.browse == 5 {
+                    k.browse = 0;
+                }
                 k.project = id;
                 k.reset_range();
                 if !matches!(k.page, Some(Page::Log | Page::Draft | Page::Review)) {
@@ -539,6 +549,9 @@ impl App {
             self.knowledge.form = Some(form);
             return Err(e);
         }
+        if matches!(form.action, Action::Smart(_)) && self.knowledge.page == Some(Page::Settings) {
+            self.knowledge.scroll[1] = self.knowledge.smart.settings_scroll;
+        }
         if form.action == Action::Quick
             && let Some((original, scroll)) = self.knowledge.runtime.suspended.take()
         {
@@ -551,6 +564,7 @@ impl App {
     fn k_submit(&mut self, f: &Form) -> Result<(), String> {
         use Action as A;
         match f.action {
+            A::Smart(_) => self.smart_submit(f)?,
             A::Assist => self.k_assist_open(f)?,
             A::Quick => self.k_note_submit(f)?,
             A::NewProject | A::Bind(..) | A::JobTime(_) | A::Backup | A::Restore => {

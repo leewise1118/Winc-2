@@ -35,6 +35,7 @@ impl App {
     pub(super) fn k_assist_preview(&mut self) -> Result<(), String> {
         if self.knowledge.page != Some(Page::Settings)
             || self.knowledge.runtime.job.is_some()
+            || self.knowledge.smart.running
             || self.knowledge.sources.busy()
         {
             return Err("请在本地整理结束后，从设置开启协作".into());
@@ -58,6 +59,7 @@ impl App {
         }
         if self.knowledge.page != Some(Page::Settings)
             || self.knowledge.runtime.job.is_some()
+            || self.knowledge.smart.running
             || self.knowledge.sources.busy()
             || self.knowledge_store()?.revision()? != f.version
         {
@@ -202,7 +204,14 @@ impl App {
         if self.knowledge.runtime.job.is_none() && self.knowledge.data.jobs_due(unix) {
             self.k_run(None)?;
         }
+        if !self.knowledge.smart.running
+            && !self.knowledge.sources.busy()
+            && curation::due(&self.knowledge.data, unix)
+        {
+            self.scheduled_smart()?;
+        }
         if self.link.proxy.is_some()
+            && !self.knowledge.smart.running
             && !self.knowledge.data.bindings.is_empty()
             && self.knowledge.runtime.scan.is_none_or(|next| at >= next)
             && self
@@ -232,6 +241,7 @@ impl App {
             self.stop_knowledge_assist();
         }
         self.knowledge_poll();
+        self.poll_smart();
         if let Some(until) = self.knowledge.runtime.notice
             && at >= until
         {
@@ -287,6 +297,12 @@ impl App {
             .next
             .into_iter()
             .chain(self.knowledge.runtime.notice)
+            .chain(
+                self.knowledge
+                    .smart
+                    .running
+                    .then(|| at + Duration::from_millis(350)),
+            )
             .min()
     }
 }

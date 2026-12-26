@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::knowledge::SmartAction as Smart;
 
 impl Ui<'_, '_> {
     fn empty_timeline(&mut self, area: Rect, mut y: f32) -> f32 {
@@ -255,24 +256,33 @@ impl Ui<'_, '_> {
                 Act::Page(Page::Draft),
             );
         } else {
+            let info = if stacked { cy - 39. } else { cy };
+            let span = if stacked { w } else { w - 85. };
+            let b = ((span - 18.) / 4.).clamp(1., 89.);
+            let compact = b < 73.;
             self.text(
                 x,
-                if stacked { cy - 39. } else { cy },
-                if stacked { w } else { w - 285. },
+                info,
+                if stacked { w } else { w - 4. * b - 24. },
                 &format!("已选 {} 项", selected.len()),
                 p.accent,
             );
-            let b = ((w - 12.) / 3.).min(89.);
+            let (smart_title, smart_action) = if k.smart.running {
+                (if compact { "停止" } else { "停止整理" }, Smart::Stop)
+            } else {
+                (if compact { "智能" } else { "智能整理" }, Smart::Selected)
+            };
             for (i, (label, act)) in [
-                ("重复去重", Act::Duplicate),
-                ("合并事项", Act::Merge),
-                ("合并摘要", Act::Summarize),
+                (if compact { "去重" } else { "重复去重" }, Act::Duplicate),
+                (if compact { "合并" } else { "合并事项" }, Act::Merge),
+                (if compact { "摘要" } else { "合并摘要" }, Act::Summarize),
+                (smart_title, Act::Smart(smart_action)),
             ]
             .into_iter()
             .enumerate()
             {
                 self.btn(
-                    row(x + w - b - (2 - i) as f32 * (b + 6.), cy, b, 31.),
+                    row(x + w - b - (3 - i) as f32 * (b + 6.), cy, b, 31.),
                     label,
                     i == 2,
                     act,

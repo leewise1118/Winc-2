@@ -99,6 +99,117 @@ fn assert_actions(app: &App, actions: &[Act]) {
 }
 
 #[test]
+fn knowledge_smart_menu_settings_and_compact_controls() {
+    use crate::app::knowledge::SmartAction as Smart;
+
+    fn press(app: &mut App, target: Act) {
+        assert_actions(app, std::slice::from_ref(&target));
+        let r = app
+            .knowledge
+            .hits
+            .iter()
+            .find(|(_, action)| *action == target)
+            .unwrap()
+            .0;
+        click(app, (r.x + r.w / 2., r.y + r.h / 2.));
+        app.on_mouse_move(0., 0.);
+    }
+
+    let mut app = scene(true);
+    // Initialise the test store before clicking, then restore the in-memory
+    // fixtures. Do not configure a provider or start an actual background job.
+    let data = std::mem::take(&mut app.knowledge.data);
+    app.knowledge_action(Act::Page(Page::Library));
+    app.knowledge.data = data;
+    app.knowledge.project = 1;
+    app.knowledge.selected = vec![2, 4];
+    shoot_if_asked(&mut app, "knowledge-smart-home");
+    assert_actions(
+        &app,
+        &[Act::NewArticle, Act::Search, Act::Smart(Smart::Run)],
+    );
+    press(&mut app, Act::Smart(Smart::Menu));
+    shoot_if_asked(&mut app, "knowledge-smart-menu");
+    assert_actions(&app, &(0..6).map(Act::Choose).collect::<Vec<_>>());
+    assert!(
+        !app.knowledge
+            .hits
+            .iter()
+            .any(|(_, a)| matches!(a, Act::Smart(_) | Act::NewArticle))
+    );
+    press(&mut app, Act::Choose(5));
+    assert_eq!(app.knowledge.page, Some(Page::Settings));
+    assert!(app.knowledge.smart.settings_open);
+    shoot_if_asked(&mut app, "knowledge-smart-settings");
+    assert_actions(
+        &app,
+        &[
+            Act::Smart(Smart::General),
+            Act::Smart(Smart::Model),
+            Act::Smart(Smart::Prompt),
+            Act::Smart(Smart::Native),
+            Act::Smart(Smart::Source(0)),
+            Act::Smart(Smart::Path(0)),
+        ],
+    );
+    app.knowledge.scroll[1] = app.knowledge.max_scroll[1];
+    shoot_if_asked(&mut app, "knowledge-smart-permissions");
+    assert_actions(
+        &app,
+        &[
+            Act::Smart(Smart::ProjectAccess(1)),
+            Act::Smart(Smart::Unbound),
+            Act::Smart(Smart::Authorize),
+            Act::Smart(Smart::Schedule),
+            Act::Smart(Smart::Clock),
+        ],
+    );
+    press(&mut app, Act::Smart(Smart::History));
+    app.knowledge.data.smart_history = vec![
+        "2026-12-25 17:30　增量整理完成，生成 1 条待审核建议".into(),
+        "2026-12-24 17:30　没有新增内容".into(),
+    ];
+    shoot_if_asked(&mut app, "knowledge-smart-history");
+    assert_actions(
+        &app,
+        &[Act::Smart(Smart::Audit), Act::Smart(Smart::Settings)],
+    );
+    press(&mut app, Act::Browse(0));
+    app.knowledge.hide_nav = true;
+    app.knowledge.hide_inspector = true;
+    app.frame.renderer = Some(offscreen(&app, (390., 540.), 1.));
+    app.knowledge.smart.running = true;
+    app.knowledge.smart.progress = "正在整理 · 2 / 5 批".into();
+    shoot_if_asked(&mut app, "knowledge-smart-compact");
+    assert_actions(
+        &app,
+        &[
+            Act::NewArticle,
+            Act::Search,
+            Act::Smart(Smart::Stop),
+            Act::Smart(Smart::Menu),
+            Act::Smart(Smart::History),
+        ],
+    );
+    app.knowledge.smart.running = false;
+    app.knowledge.smart.progress = "生成 1 条待审核建议".into();
+    paint(&mut app);
+    press(&mut app, Act::Smart(Smart::Audit));
+    assert_eq!(app.knowledge.page, Some(Page::Audit));
+    app.knowledge_action(Act::Page(Page::Log));
+    paint(&mut app);
+    assert_actions(
+        &app,
+        &[
+            Act::Duplicate,
+            Act::Merge,
+            Act::Summarize,
+            Act::Smart(Smart::Selected),
+        ],
+    );
+}
+
+#[test]
 fn knowledge_sidebars_use_both_grips_with_resize_cursors() {
     use winit::event::MouseButton;
     use winit::window::CursorIcon;

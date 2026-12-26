@@ -61,6 +61,15 @@ fn cutoff(dt: DateTime<Local>, job: usize, time: u16, force: bool) -> Option<Nai
     }
 }
 
+pub(crate) fn smart_cutoff(unix: i64, settings: &crate::SmartSettings) -> Option<String> {
+    let job = match settings.cadence {
+        crate::SmartCadence::Daily => 1,
+        crate::SmartCadence::Friday => 2,
+        crate::SmartCadence::MonthEnd => 3,
+    };
+    cutoff(at(unix)?, job, settings.minute, false).map(|d| d.to_string())
+}
+
 fn key(job: usize, id: Id) -> String {
     format!("job/{job}/activity/{id}")
 }

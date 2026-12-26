@@ -56,7 +56,10 @@ fn latest_backup(store: &Store) -> PathBuf {
 
 impl App {
     fn check_restore(&self, store: &Store) -> Result<(), String> {
-        if self.knowledge.sources.busy() || self.knowledge.runtime.job.is_some() {
+        if self.knowledge.sources.busy()
+            || self.knowledge.runtime.job.is_some()
+            || self.knowledge.smart.running
+        {
             return Err("正在导入或整理，请在任务结束后恢复备份".into());
         }
         let root = store.root();

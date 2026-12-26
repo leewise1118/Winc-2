@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::knowledge::SmartAction as Smart;
 
 impl Ui<'_, '_> {
     pub(super) fn overview(&mut self, r: Rect, page: Page) {
@@ -8,8 +9,74 @@ impl Ui<'_, '_> {
         let x = r.x + 15.;
         let w = r.w - 30.;
         let mut y = self.start(2, r) + 25.;
+        if page == Page::Settings && k.smart.settings_open || page == Page::Library && k.browse == 5
+        {
+            let c = &k.smart.config;
+            self.title(x, y, w, 15., "智能整理");
+            y += 36.;
+            self.property(
+                row(x, y, w, 28.),
+                "发送授权",
+                if c.enabled { "已授权" } else { "未授权" },
+                if c.enabled { p.git_added } else { p.text_muted },
+            );
+            y += 33.;
+            let sources = c.sources.iter().filter(|&&on| on).count() + usize::from(c.native);
+            self.property(
+                row(x, y, w, 28.),
+                "已选范围",
+                &format!("{} 个项目 · {sources} 个来源", c.projects.len()),
+                p.text,
+            );
+            y += 33.;
+            let schedule = if c.scheduled {
+                format!(
+                    "{} {:02}:{:02}",
+                    c.cadence.label(),
+                    c.minute / 60,
+                    c.minute % 60
+                )
+            } else {
+                "已关闭".to_owned()
+            };
+            self.property(row(x, y, w, 28.), "定时整理", &schedule, p.text);
+            y = self.paragraph(
+                x,
+                y + 32.,
+                w,
+                "默认增量整理。可用按钮旁的菜单改为当前项目、选中会话或全部已授权内容。",
+                p.text_muted,
+            ) + 27.;
+            if k.smart.running {
+                if !k.smart.progress.is_empty() {
+                    y = self.paragraph(x, y, w, &k.smart.progress, p.accent) + 24.;
+                }
+                self.btn(
+                    row(x, y, w, 31.),
+                    "停止整理",
+                    false,
+                    Act::Smart(Smart::Stop),
+                );
+                y += 42.;
+            }
+            let (name, target) = if page == Page::Settings {
+                ("整理历史", Smart::History)
+            } else {
+                ("智能整理设置", Smart::Settings)
+            };
+            self.btn(row(x, y, w, 31.), name, false, Act::Smart(target));
+            y += 42.;
+            self.btn(
+                row(x, y, w, 31.),
+                "记忆审核",
+                false,
+                Act::Smart(Smart::Audit),
+            );
+            self.finish(2, y + 34.);
+            return;
+        }
         if page == Page::Settings {
-            self.title(x, y, w, 15., "整理历史记录");
+            self.title(x, y, w, 15., "扫描本地历史");
             y = self.paragraph(
                 x,
                 y + 26.,
@@ -30,7 +97,7 @@ impl Ui<'_, '_> {
                 x,
                 y + 20.,
                 w,
-                "原始数据与索引保存在本机。跨网传输和云桌面自动化未启用。",
+                "本地扫描只更新本机记录和索引。智能整理的模型和发送权限可在智能整理设置中管理。",
                 p.text_muted,
             ) + 28.;
             self.btn(row(x, y, w, 31.), "按合约生成汇报", false, Act::Report);

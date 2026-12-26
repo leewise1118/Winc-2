@@ -21,6 +21,7 @@ pub(crate) enum Page {
 /// The action that opened a form also identifies what to save on Submit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
+    Smart(super::SmartAction),
     Assist,
     AssistRun,
     AssistExit,
@@ -199,7 +200,17 @@ pub(crate) struct Choices {
 }
 
 #[derive(Default, Debug)]
+pub(crate) struct SmartPanel {
+    pub config: winc_knowledge::SmartSettings,
+    pub running: bool,
+    pub progress: String,
+    pub settings_open: bool,
+    pub settings_scroll: f32,
+}
+
+#[derive(Default, Debug)]
 pub(crate) struct Hub {
+    pub smart: SmartPanel,
     pub choices: Option<Choices>,
     pub assist: Option<Assist>,
     pub runtime: super::Runtime,

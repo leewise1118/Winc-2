@@ -20,6 +20,7 @@ pub(super) struct InputState {
 impl Hub {
     fn divider_at(&self, x: f32, y: f32) -> Option<usize> {
         if self.form.is_some()
+            || self.choices.is_some()
             || self.assist.is_some()
             || matches!(self.page, None | Some(Page::Reader))
         {

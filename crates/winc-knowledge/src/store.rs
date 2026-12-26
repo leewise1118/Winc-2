@@ -176,6 +176,8 @@ fn write(db: &Connection, state: &State, previous: Option<&State>) -> DbResult<(
         bindings: state.bindings.clone(),
         drafts: state.drafts.clone(),
         settings: state.settings.clone(),
+        smart_config: state.smart_config.clone(),
+        smart_history: state.smart_history.clone(),
         projects: Vec::new(),
         articles: Vec::new(),
         activities: Vec::new(),
@@ -476,6 +478,10 @@ impl Store {
         let backup = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         verify(&backup)?;
         let mut restored = read(&backup)?;
+        // A backup may come from another machine or network. Never grant a
+        // provider access (or resume a previous worker) merely by restoring it.
+        restored.smart_config.enabled = false;
+        restored.smart_config.scheduled = false;
         let staging = tempdir_in(&self.root)?;
         let dirs = ["articles", "attachments"];
         for name in dirs {

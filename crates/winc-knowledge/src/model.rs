@@ -37,7 +37,7 @@ records! {
     Project {id:Id, name:String, kind:WorkKind, aliases:Vec<String>}
     Activity {
         id:Id, project:Id, kind:WorkKind, day:String, time:String, recorded:i64,
-        source:Source, source_key:String, workspace:PathBuf, profile:String, session:String, oid:String,
+        source:Source, source_key:String, import_scope:String, workspace:PathBuf, profile:String, session:String, oid:String,
         original:String, text:String, task:String, minutes:u32, confirmed:bool, registered:bool,
         reviewed:bool, result:String, follow_up:String, contribution:String, evidence:String,
         group:Id, duplicate_of:Id, summary:String, modified:i64, revision:u64,
@@ -52,13 +52,79 @@ records! {
         id:Id, article:Id, project:Id, title:String, body:String, base_version:u64,
         decision:Decision, reason:String, key:String, sources:Vec<Id>, created:i64, branch:String,
         source_versions:BTreeMap<Id,u64>, edited:bool,
+        tags:Vec<String>, article_versions:BTreeMap<Id,u64>,
     }
     Draft {text:String, day:String, project:Id, time:String}
     State {
         revision:u64, sequence:Id, projects:Vec<Project>, bindings:BTreeMap<PathBuf,Id>,
         activities:Vec<Activity>, articles:Vec<Article>, history:Vec<Article>, candidates:Vec<Candidate>,
         drafts:BTreeMap<String,Draft>, settings:Settings, checkpoints:BTreeMap<String,String>,
+        smart_config:SmartSettings, smart_history:Vec<String>,
     }
+}
+/// A grant is specific to this local model, source set and project list.
+/// No API key is persisted. A restored backup always starts disarmed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmartSettings {
+    pub enabled: bool,
+    pub scheduled: bool,
+    pub minute: u16,
+    pub cadence: SmartCadence,
+    pub native: bool,
+    pub sources: [bool; 5],
+    pub source_paths: [String; 5],
+    pub projects: Vec<Id>,
+    pub unbound_project: Id,
+    pub endpoint: String,
+    pub model: String,
+    pub key_env: String,
+    pub prompt: String,
+}
+impl Default for SmartSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            scheduled: false,
+            minute: 17 * 60 + 30,
+            cadence: SmartCadence::Daily,
+            native: true,
+            sources: [false; 5],
+            source_paths: Default::default(),
+            projects: Vec::new(),
+            unbound_project: 0,
+            endpoint: String::new(),
+            model: String::new(),
+            key_env: String::new(),
+            prompt: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SmartCadence {
+    #[default]
+    Daily,
+    Friday,
+    MonthEnd,
+}
+
+impl SmartCadence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Daily => "每日",
+            Self::Friday => "每周五",
+            Self::MonthEnd => "月末",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SmartScope {
+    Incremental,
+    Project(Id),
+    Selected(Vec<Id>),
+    Full,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

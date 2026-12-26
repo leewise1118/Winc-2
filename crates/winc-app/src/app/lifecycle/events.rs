@@ -847,6 +847,7 @@ impl App {
             | UserEvent::Wrapped
             | UserEvent::Compared
             | UserEvent::FilesCompared
+            | UserEvent::KnowledgeCurated
             | UserEvent::RelatedFound) => self.finished(done),
             UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::HexFetched => self.request_redraw(),

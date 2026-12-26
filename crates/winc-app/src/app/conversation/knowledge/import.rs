@@ -7,6 +7,7 @@ use crate::app::UserEvent;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use winc_editor::git::{self, Git, LogQuery};
 use winc_knowledge::Store;
+use winc_knowledge::{SmartScope, SmartSettings};
 
 #[derive(Default, Debug)]
 struct Imported {
@@ -96,11 +97,28 @@ fn commits(
     Ok(rows)
 }
 
+pub(in crate::app) fn smart_import(
+    store: &Store,
+    git: Result<Git, String>,
+    scope: &SmartScope,
+    config: &SmartSettings,
+) -> Result<(usize, usize), String> {
+    let result = import(
+        store,
+        None,
+        git,
+        matches!(scope, SmartScope::Full),
+        Some((scope, config)),
+    )?;
+    Ok((result.added, result.warnings.len()))
+}
+
 fn import(
     store: &Store,
     current: Option<PathBuf>,
     git: Result<Git, String>,
     all: bool,
+    grant: Option<(&SmartScope, &SmartSettings)>,
 ) -> Result<Imported, String> {
     let state = store.load()?;
     let mut roots: Vec<_> = state.bindings.keys().cloned().collect();
@@ -112,6 +130,16 @@ fn import(
     let started = now();
     let mut imported = Imported::default();
     for workspace in roots {
+        if let Some((scope, config)) = grant {
+            let id = state.project_for(&workspace);
+            if state.smart_config != *config
+                || !config.native
+                || !config.projects.contains(&id)
+                || matches!(scope, SmartScope::Project(p) if *p!=id)
+            {
+                continue;
+            }
+        }
         if workspace.as_os_str().is_empty() || winc_backend::is_remote(&workspace) {
             continue;
         }
@@ -148,6 +176,11 @@ fn import(
         }
         let project = state.project_for(&workspace);
         imported.added += store.update(move |current| {
+            if let Some((_, cfg)) = grant
+                && current.smart_config != *cfg
+            {
+                return Err("采集范围已改变，请重新整理".into());
+            }
             if project != current.project_for(&workspace) {
                 return Err("采集期间项目绑定已更改，请重新整理".into());
             }
@@ -229,7 +262,13 @@ impl App {
             self.k_message("正在读取本地会话和本人提交…");
         }
         self.spawn_git(UserEvent::Agent, move |git| {
-            let _ = tx.send(import(&store, current, git.map_err(|e| e.to_string()), all));
+            let _ = tx.send(import(
+                &store,
+                current,
+                git.map_err(|e| e.to_string()),
+                all,
+                None,
+            ));
         });
     }
 

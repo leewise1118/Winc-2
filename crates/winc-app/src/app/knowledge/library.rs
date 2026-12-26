@@ -158,6 +158,11 @@ fn candidate_versions(s: &State, c: &Candidate) -> Vec<(Id, u64)> {
         .map(|a| (a.id, a.version))
         .into_iter()
         .chain(
+            c.article_versions
+                .keys()
+                .filter_map(|&id| s.article(id).map(|a| (id, a.version))),
+        )
+        .chain(
             c.sources
                 .iter()
                 .filter_map(|&id| s.activity(id).map(|a| (a.id, a.revision))),
@@ -226,6 +231,9 @@ fn save_candidate(s: &mut State, f: &Form) -> Result<Id, String> {
                 return Err(CANDIDATE_CHANGED.into());
             }
             let mut changed = old.clone();
+            for (&id, version) in &mut changed.article_versions {
+                *version = s.article(id).ok_or(CANDIDATE_CHANGED)?.version;
+            }
             if old.article != 0 {
                 let target = editable_target(s, old.article)?;
                 if target.project != old.project || target.branch != c.branch {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::knowledge::AssistState;
+use crate::app::knowledge::{AssistState, SmartAction as Smart};
 
 const JOB_NAMES: [&str; 4] = [
     "会话空闲后生成摘要",
@@ -13,6 +13,20 @@ impl Ui<'_, '_> {
         let p = self.p;
         let x = r.x + 20.;
         let w = r.w - 40.;
+        let smart = self.a.knowledge.smart.settings_open;
+        self.segments(
+            row(x, r.y + 26., w.min(322.), 32.),
+            [
+                ("常规整理", Act::Smart(Smart::General)),
+                ("智能整理", Act::Smart(Smart::Settings)),
+            ],
+            usize::from(smart),
+        );
+        let r = content(r, 48., 0.);
+        if smart {
+            self.smart_settings(r);
+            return;
+        }
         let settings = &data.settings;
         let mut y = self.start(1, r) + 34.;
         self.title(x, y, w, 22., "自动整理");
@@ -92,6 +106,239 @@ impl Ui<'_, '_> {
             p.text_muted,
         ) + 23.;
         self.btn(row(x, y, 140., 30.), "进入授权协作", false, Act::Assist);
+        self.finish(1, y + 36.);
+    }
+
+    fn smart_settings(&mut self, r: Rect) {
+        let k = &self.a.knowledge;
+        let c = &k.smart.config;
+        let p = self.p;
+        let x = r.x + 20.;
+        let w = r.w - 40.;
+        let right = x + w;
+        let mut y = self.start(1, r) + 29.;
+        self.title(x, y, w - 130., 21., "智能整理");
+        self.smart_button(right, y);
+        y = self.smart_status(x, y + 29., w);
+        y = self.paragraph(
+            x, y, w,
+            if c.enabled {
+                "已授权发送。更换模型、来源或项目会暂停发送和定时整理，请重新核对范围。"
+            } else {
+                "尚未授权发送。先配置模型、选择来源和项目，再核对发送范围。整理建议经记忆审核确认后生效。"
+            },
+            p.text_muted,
+        ) + 30.;
+        self.title(x, y, w - 105., 16., "1　模型与提示词");
+        self.btn(
+            row(right - 96., y, 96., 29.),
+            "配置模型",
+            false,
+            Act::Smart(Smart::Model),
+        );
+        y += 36.;
+        self.property(
+            row(x, y, w, 28.),
+            "模型名称",
+            if c.model.is_empty() {
+                "未配置"
+            } else {
+                &c.model
+            },
+            p.text,
+        );
+        y += 34.;
+        self.property(
+            row(x, y, w - 105., 28.),
+            "提示词",
+            if c.prompt.is_empty() {
+                "内置"
+            } else {
+                "自定义"
+            },
+            p.text,
+        );
+        self.btn(
+            row(right - 96., y, 96., 29.),
+            "编辑提示词",
+            false,
+            Act::Smart(Smart::Prompt),
+        );
+
+        self.rule(x, y + 31., w);
+        y += 63.;
+        self.title(x, y, w, 16., "2　允许读取的来源");
+        y += 38.;
+        self.toggle(
+            row(x, y, w, 32.),
+            "Winc 工作日志",
+            c.native,
+            Act::Smart(Smart::Native),
+        );
+        self.small(x, y + 23., w, "含本地会话和本人提交", p.text_muted);
+        y += 48.;
+        for (i, name) in Smart::SOURCES.into_iter().enumerate() {
+            let path = &c.source_paths[i];
+            let explicit = i == 4 && path.is_empty();
+            let desc = if explicit {
+                "请指定导出的 conversations.json"
+            } else if path.is_empty() {
+                "自动发现本机路径"
+            } else {
+                path
+            };
+            self.fill(Rect::new(x, y, w, 66.), RADIUS_TAB, p.group_bg);
+            self.toggle(
+                row(x + 12., y + 21., w - 111., 32.),
+                name,
+                c.sources[i],
+                Act::Smart(Smart::Source(i)),
+            );
+            self.btn(
+                row(right - 90., y + 21., 78., 28.),
+                "设路径",
+                false,
+                Act::Smart(Smart::Path(i)),
+            );
+            self.small(
+                x + 12.,
+                y + 48.,
+                w - 24.,
+                desc,
+                if explicit && c.sources[i] {
+                    p.warning
+                } else {
+                    p.text_muted
+                },
+            );
+            y += 74.;
+        }
+
+        y += 24.;
+        self.title(x, y, w - 103., 16., "3　授权项目");
+        self.link(
+            row(right - 92., y, 92., 29.),
+            "项目关联",
+            Act::Page(Page::Projects),
+        );
+        y = self.paragraph(
+            x,
+            y + 19.,
+            w,
+            "可选择多个项目。仅处理所选项目范围内的资料，未归类的工作日志会跳过。",
+            p.text_muted,
+        ) + 20.;
+        if k.data.projects.is_empty() {
+            self.btn(row(x, y, 108., 30.), "新建项目", false, Act::NewProject);
+            y += 38.;
+        }
+        for project in k.data.projects.iter().filter(|p| p.id != 0) {
+            self.toggle(
+                row(x, y, w, 32.),
+                &project.name,
+                c.projects.contains(&project.id),
+                Act::Smart(Smart::ProjectAccess(project.id)),
+            );
+            y += 36.;
+        }
+        y += 6.;
+        self.text(x, y, w, "无工作区路径的资料", p.text);
+        y += 33.;
+        let select = row(x, y, w, 32.);
+        let over = self.hit(select, Act::Smart(Smart::Unbound));
+        self.fill(select, RADIUS_ROW, if over { p.hover } else { p.group_bg });
+        let name = if c.unbound_project == 0 {
+            "跳过，不发送"
+        } else {
+            project_name(&k.data, c.unbound_project)
+        };
+        self.text(x + 12., y, w - 42., name, p.text);
+        icons::chevron(
+            self.f,
+            (right - 17., y),
+            8.,
+            icons::Direction::Down,
+            p.text,
+            self.clip,
+        );
+        y = self.paragraph(
+            x,
+            y + 25.,
+            w,
+            "ChatGPT 导出必须指定项目。仅当所有无路径资料都属于同一个已选项目时，才指定归属。",
+            if c.sources[4] && c.unbound_project == 0 {
+                p.warning
+            } else {
+                p.text_muted
+            },
+        ) + 18.;
+
+        self.rule(x, y, w);
+        y += 32.;
+        self.title(x, y, w, 16., "4　发送授权与计划");
+        y = self.paragraph(
+            x, y + 22., w,
+            "模型接口会收到所选工作记录、会话内容和同项目内符合条件的知识文章。请确认具备处理权限。关闭授权会同时关闭定时整理。",
+            p.text_muted,
+        ) + 24.;
+        self.btn(
+            row(x, y, 114., 31.),
+            if c.enabled {
+                "关闭授权"
+            } else {
+                "核对并授权"
+            },
+            !c.enabled,
+            Act::Smart(Smart::Authorize),
+        );
+        self.text(
+            x + 128.,
+            y,
+            w - 128.,
+            if c.enabled {
+                "已允许发送"
+            } else {
+                "尚未授权"
+            },
+            if c.enabled { p.git_added } else { p.text_muted },
+        );
+        y += 47.;
+        self.toggle(
+            row(x, y, w, 32.),
+            "定时增量整理",
+            c.scheduled,
+            Act::Smart(Smart::Schedule),
+        );
+        y += 37.;
+        use winc_knowledge::SmartCadence;
+        self.segments(
+            row(x, y, w.min(300.), 32.),
+            [
+                SmartCadence::Daily,
+                SmartCadence::Friday,
+                SmartCadence::MonthEnd,
+            ]
+            .map(|v| (v.label(), Act::Smart(Smart::Cadence(v)))),
+            c.cadence as usize,
+        );
+        y += 40.;
+        let time = format!("{:02}:{:02}", c.minute / 60, c.minute % 60);
+        self.property(row(x, y, w - 94., 29.), "本机时间", &time, p.text);
+        self.btn(
+            row(right - 86., y, 86., 29.),
+            "改时间",
+            false,
+            Act::Smart(Smart::Clock),
+        );
+        self.rule(x, y + 32., w);
+        y += 66.;
+        self.btn(
+            row(x, y, 98., 31.),
+            "整理历史",
+            false,
+            Act::Smart(Smart::History),
+        );
+        self.smart_button(right, y);
         self.finish(1, y + 36.);
     }
 

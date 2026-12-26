@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::knowledge::SmartAction as Smart;
 
 /// Keep the audit badge, initial selection and queue in the same project scope.
 pub(super) fn review_queue(data: &State, project: Id) -> Vec<&Candidate> {
@@ -14,6 +15,9 @@ pub(super) fn review_queue(data: &State, project: Id) -> Vec<&Candidate> {
         let current = data.article(c.article);
         let conflict = current.is_some_and(|a| a.version != c.base_version)
             || c.reason.contains("冲突")
+            || c.article_versions
+                .iter()
+                .any(|(&id, &v)| data.article(id).is_none_or(|a| a.version != v))
             || c.source_versions
                 .iter()
                 .any(|(&id, &revision)| data.activity(id).is_none_or(|a| a.revision != revision));
@@ -42,8 +46,144 @@ fn status(article: &Article, p: &Palette) -> (&'static str, Color) {
 }
 
 impl Ui<'_, '_> {
+    /// A single primary action with a separate target for the scope menu.
+    pub(super) fn smart_button(&mut self, right: f32, y: f32) {
+        let x = right - 122.;
+        let running = self.a.knowledge.smart.running;
+        if running {
+            self.btn(
+                row(x, y, 90., 31.),
+                "停止整理",
+                false,
+                Act::Smart(Smart::Stop),
+            );
+        } else {
+            self.btn(
+                row(x, y, 90., 31.),
+                "智能整理",
+                true,
+                Act::Smart(Smart::Run),
+            );
+        }
+        let menu = row(right - 30., y, 30., 31.);
+        if self.visible(menu) {
+            let hover = self.hit(menu, Act::Smart(Smart::Menu));
+            let fill = if running {
+                self.p.hover
+            } else {
+                self.p.accent_fill
+            };
+            self.fill(menu, RADIUS_ROW, if hover { self.p.selected } else { fill });
+            let ink = if running || hover {
+                self.p.text
+            } else {
+                self.p.text_on_accent
+            };
+            icons::chevron(
+                self.f,
+                center(menu),
+                8.,
+                icons::Direction::Down,
+                ink,
+                self.clip,
+            );
+        }
+    }
+
+    pub(super) fn smart_status(&mut self, x: f32, y: f32, w: f32) -> f32 {
+        let k = &self.a.knowledge;
+        let p = self.p;
+        let running = k.smart.running;
+        if k.smart.progress.is_empty() && !running {
+            return y;
+        }
+        let text = if k.smart.progress.is_empty() {
+            "正在准备整理任务…"
+        } else {
+            k.smart.progress.as_str()
+        };
+        let banner = Rect::new(x, y, w, 42.);
+        let action = if running {
+            Smart::History
+        } else {
+            Smart::Audit
+        };
+        let hover = self.hit(banner, Act::Smart(action));
+        self.fill(banner, RADIUS_ROW, if hover { p.hover } else { p.group_bg });
+        self.icon(
+            x + 17.,
+            y + 21.,
+            if running { Icon::Clock } else { Icon::History },
+            p.accent,
+        );
+        self.text(x + 34., y + 21., w - 131., text, p.text);
+        self.text(
+            x + w - 85.,
+            y + 21.,
+            67.,
+            if running {
+                "整理历史"
+            } else {
+                "记忆审核"
+            },
+            p.accent,
+        );
+        self.icon(x + w - 15., y + 21., Icon::ChevronRight, p.accent);
+        y + 56.
+    }
+
+    fn smart_history(&mut self, r: Rect) {
+        let k = &self.a.knowledge;
+        let p = self.p;
+        let x = r.x + 20.;
+        let w = r.w - 40.;
+        let mut y = self.start(1, r) + 33.;
+        self.title(x, y, w - 136., 21., "整理历史");
+        self.smart_button(x + w, y);
+        y += 47.;
+        self.link(row(x, y, 77., 29.), "知识库首页", Act::Browse(0));
+        self.btn(
+            row(x + w - 190., y, 86., 30.),
+            "整理设置",
+            false,
+            Act::Smart(Smart::Settings),
+        );
+        self.btn(
+            row(x + w - 96., y, 96., 30.),
+            "记忆审核",
+            true,
+            Act::Smart(Smart::Audit),
+        );
+        y += 30.;
+        if !k.smart.progress.is_empty() {
+            y = self.paragraph(x, y, w, &k.smart.progress, p.accent) + 14.;
+        }
+        self.rule(x, y, w);
+        y += 16.;
+        if k.data.smart_history.is_empty() {
+            y = self.paragraph(
+                x,
+                y,
+                w,
+                "尚无整理历史。完成一次任务后，可在这里核对处理结果。",
+                p.text_muted,
+            );
+        }
+        for item in &k.data.smart_history {
+            self.icon(x + 10., y + 11., Icon::History, p.text_muted);
+            y = self.paragraph(x + 31., y, w - 36., item, p.text) + 13.;
+            self.rule(x + 30., y, w - 30.);
+            y += 14.;
+        }
+        self.finish(1, y + 22.);
+    }
+
     pub(super) fn library(&mut self, r: Rect, pending: &[&Candidate]) {
         let k = &self.a.knowledge;
+        if k.browse == 5 {
+            self.smart_history(r);
+            return;
+        }
         let data = &k.data;
         let p = self.p;
         let x = r.x + 20.;
@@ -61,20 +201,27 @@ impl Ui<'_, '_> {
                 .copied()
                 .unwrap_or("知识库")
         };
-        self.title(x, y, w - 139., 21., name);
-        self.tool(x + w - 123., y, Icon::Search, Act::Search);
+        let stacked = w < 423.;
+        let reserved = if stacked { 40. } else { 275. };
+        self.title(x, y, w - reserved, 21., name);
+        self.tool(x + w - reserved + 22., y, Icon::Search, Act::Search);
+        if stacked {
+            y += 43.;
+        }
         self.btn(
-            row(x + w - 101., y, 101., 30.),
+            row(x + w - 232., y, 100., 31.),
             "新建文章",
-            true,
+            false,
             Act::NewArticle,
         );
+        self.smart_button(x + w, y);
         if !k.query.is_empty() || !k.tag.is_empty() {
             y += 47.;
             self.text(x, y, w - 87., &format!("{}   {}", k.query, k.tag), p.accent);
             self.link(row(x + w - 83., y, 83., 28.), "清除筛选", Act::Browse(0));
         }
         y += 37.;
+        y = self.smart_status(x, y, w);
         let mut articles = if k.browse == 4 {
             data.articles
                 .iter()
@@ -266,6 +413,15 @@ impl Ui<'_, '_> {
             self.p.text,
         );
         y += 99.;
+        if !c.tags.is_empty() {
+            self.property(
+                row(x, y + 8., w, 28.),
+                "建议专题",
+                &c.tags.join("、"),
+                self.p.text,
+            );
+            y += 36.;
+        }
         if let Some(a) = data.article(c.article) {
             self.btn(
                 row(x, y + 17., w, 31.),
@@ -278,6 +434,19 @@ impl Ui<'_, '_> {
         self.rule(x, y + 5., w);
         self.title(x, y + 35., w, 14., "相关记录");
         y += 56.;
+        for (&id, &version) in &c.article_versions {
+            if let Some(a) = data.article(id) {
+                self.nav(
+                    row(x, y + 17., w, 32.),
+                    Icon::FileMarkdown,
+                    &a.title,
+                    &format!("v{version}"),
+                    false,
+                    Act::Article(id),
+                );
+                y += 37.;
+            }
+        }
         for &id in &c.sources {
             if let Some(a) = data.activity(id) {
                 self.evidence(Rect::new(x, y, w, 57.), a);
@@ -494,6 +663,25 @@ impl Ui<'_, '_> {
         self.rule(x, y, w);
         self.title(x, y + 33., w, 17., &candidate.title);
         y = self.paragraph(x, y + 57., w, &candidate.reason, p.text_muted) + 14.;
+        if candidate.key.starts_with("smart/") {
+            let mut detail = format!(
+                "AI 建议 · {} 条依据 · {} 篇引用",
+                candidate.sources.len(),
+                candidate.article_versions.len()
+            );
+            if !candidate.tags.is_empty() {
+                detail.push_str(&format!(" · {}", candidate.tags.join("、")));
+            }
+            y = self.paragraph(x, y, w, &detail, p.accent) + 14.;
+            if candidate
+                .article_versions
+                .iter()
+                .any(|(&id, &v)| data.article(id).is_none_or(|a| a.version != v))
+            {
+                y = self.paragraph(x, y, w, "引用版本已变化，请重新对照文章和依据。", p.warning)
+                    + 12.;
+            }
+        }
         if let Some(current) = old {
             if current.version != candidate.base_version {
                 y = self.paragraph(x, y, w, "原文已更新，请核对差异后修改建议。", p.warning) + 10.;
